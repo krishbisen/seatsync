@@ -1,0 +1,275 @@
+# SeatSync
+
+**Library seat & space reservation platform — live seat visibility, time-boxed bookings, and automatic release of no-shows.**
+
+[![CI](https://github.com/krishbisen/sea_tsy_nc/actions/workflows/ci.yml/badge.svg)](https://github.com/krishbisen/sea_tsy_nc/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+SeatSync is a MERN-shaped monorepo: a React (Vite + Tailwind) client and an Express API. The
+library is modelled as data — floors, zones, seats and rules — so a librarian can build any floor
+plan inside the app instead of hardcoding it.
+
+> **Storage note:** MongoDB is **not** installed in this workspace. The API persists to a JSON
+> document store (`server/data/*.json`) behind a repository layer that mirrors Mongoose. Swapping in
+> MongoDB later is a single-module change — see [Data store](#data-store) below.
+
+---
+
+## Demo credentials
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Student | `student@seatsync.dev` | `Student@123` |
+| Student 2 | `student2@seatsync.dev` | `Student@123` |
+| Librarian | `librarian@seatsync.dev` | `Librarian@123` |
+| Admin | `admin@seatsync.dev` | `Admin@123` |
+
+Librarian self-registration requires the invite code from `LIBRARIAN_INVITE_CODE`
+(default `SEATSYNC-LIB`).
+
+---
+
+## Features
+
+### Done in this build
+
+| Area | What works |
+| --- | --- |
+| Auth & roles | Email/password registration, bcrypt hashing, JWT sessions, `student` / `librarian` / `admin` roles, route guards |
+| Configurable library | Library settings (open hours, daily cap, grace, strike rules, exam mode), floors, zones with per-zone rules, seats |
+| Map editor | CSS-grid editor: add/erase seats, block seats, paint zones, walls, tables, doors, bulk seat rows, resize grid, save the whole floor in one PUT |
+| Student map | Floor tabs, zone chips, feature filter, date + 15-minute slot picker, live availability colours, legend, zone rules panel |
+| Booking engine | Server-side rules: duration bounds, open hours, daily cap, approval zones, blocked seats, double-booking prevention, same-user overlap prevention, extend, cancel, check-in |
+| Concurrency | 15-minute bucket slots with a uniqueness check inside a serialized critical section; partial overlaps are impossible |
+| Fair use | No-show detection after the grace period, strike decay by age, automatic suspension at the strike limit |
+| Auto-release | Background sweep completes expired bookings, no-shows un-checked-in bookings and frees buckets, lifts expired suspensions |
+| Librarian tools | Dashboard KPIs + 7-day utilisation chart, bookings table with staff cancel, member list with suspend/reinstate, reports (daily, hourly, per-zone), settings & exam mode |
+| Quality | Zod validation on every body/query, response envelope, typed error codes, Jest + Supertest suites (27 tests), ESLint + Prettier configs, GitHub Actions CI |
+| Docs | README, API reference, limitations, decision log, AI usage log |
+
+### Roadmap (deliberately out of scope)
+
+Socket.io live map updates, approvals UI for `AccessRequest`, waitlists, group-room attendee
+confirmation, QR check-in, email reminders, canvas map (`react-konva`), PWA, multi-library tenancy,
+MongoDB Atlas deployment, PDF report export.
+
+## Tech stack
+
+| Layer | Choice |
+| --- | --- |
+| Client | React 18, Vite 5, React Router 6, Tailwind CSS 3, Axios, Recharts |
+| Server | Node.js, Express 4 |
+| Persistence | JSON document store behind a Mongoose-shaped repository layer (MongoDB-ready) |
+| Auth | JWT + bcryptjs, role middleware |
+| Validation | Zod on every body and query |
+| Jobs | In-process interval (`jobs/autoRelease.js`) instead of node-cron (same semantics, fewer deps) |
+| Tests | Jest + Supertest |
+| CI | GitHub Actions (tests, client build, lint) |
+
+---
+
+## Architecture
+
+```
+React client  <---- REST/JSON ---->  Express API  ---->  JSON document store
+   (Vite)                              |                  (Mongo-ready adapter)
+                                       |
+                                auto-release sweep (60s)
+```
+
+Request flow: **route → Zod validate → auth/role middleware → controller → service → repository → response envelope**.
+
+Business rules live in `bookingService.js` only. Controllers parse input, call one service function
+and shape the response.
+
+### Repository structure
+
+```
+seatsync/
+├── client/src/
+│   ├── api/                 axios instance + endpoint functions
+│   ├── components/          booking/, common/, map/
+│   ├── context/             AuthContext, ToastContext
+│   ├── hooks/               useSeats, useBookings
+│   ├── pages/auth/          Login, Register
+│   ├── pages/student/       Home, SeatMap, MyBookings, Profile, NotFound
+│   ├── pages/admin/         Dashboard, MapEditorPage, Zones, AdminBookings, Members, Reports, Settings
+│   ├── utils/               datetime + status metadata
+│   └── App.jsx  main.jsx  index.css
+├── server/src/
+│   ├── config/env.js
+│   ├── db/jsonStore.js      ← the only persistence module
+│   ├── models/              User, Library, Floor, Zone, Seat, Room, Booking, BookingSlot, AccessRequest, AuditLog
+│   ├── services/            bookingService, layoutService, authService, strikeService, statsService
+│   ├── controllers/  routes/
+│   ├── middleware/          auth, role, validate, errorHandler
+│   ├── validation/          Zod schemas
+│   ├── jobs/autoRelease.js
+│   ├── seed/seed.js
+│   └── app.js  server.js
+├── server/tests/            bookingService, api, concurrency
+├── docs/                    api.md, limitations.md, ai-usage.md, decisions.md, blueprint.md
+├── .github/workflows/ci.yml
+└── README.md  LICENSE  package.json
+```
+
+---
+
+## Getting started
+
+Requirements: **Node 18+** and npm. MongoDB is **not** required.
+
+```bash
+git clone https://github.com/krishbisen/sea_tsy_nc.git
+cd sea_tsy_nc
+npm install
+
+cp server/.env.example server/.env     # optional, defaults work locally
+cp client/.env.example client/.env
+
+npm run seed      # writes server/data/*.json with the demo library + accounts
+npm run dev       # API on :5000, Vite on :5173
+```
+
+Open http://localhost:5173 and sign in with a demo account above.
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Runs API and client together (concurrently) |
+| `npm run dev:server` | API with nodemon |
+| `npm run dev:client` | Vite dev server |
+| `npm run seed` | Seeds only if empty (`npm run seed -- --force` to wipe and reseed) |
+| `npm test` | Jest + Supertest suite |
+| `npm run build` | Production client bundle |
+| `npm start` | API in plain node mode |
+| `npm run lint` | ESLint over server and client sources |
+
+The Vite dev server proxies `/api` to `http://localhost:5000`, so the client works same-origin. For a
+split deployment set `VITE_API_URL` to the API origin and `CLIENT_URL` on the server to the client
+origin.
+
+---
+
+## Data store
+
+MongoDB is intentionally not installed for this build. `server/src/db/jsonStore.js` is the only
+module that touches persistence and it exposes the same helpers a Mongoose model would:
+`find`, `findOne`, `findById`, `count`, `insert`, `insertMany`, `updateById`, `deleteById`,
+`deleteWhere`.
+
+What that gives you:
+
+- every model in `src/models` is written against those helpers, not `fs`;
+- writes are serialized and flushed atomically (temp file + rename, with Windows-safe retries);
+- `withLock()` provides the critical section the booking engine needs.
+
+**Migrating to MongoDB later**
+
+1. `npm i mongoose` in `server`.
+2. Create `server/src/db/mongo.js` exporting `connect()` and a `getModel(name)`.
+3. Replace the collection helpers in each model with Mongoose equivalents (the method names line up).
+4. Add a compound index on `BookingSlot { resourceId: 1, bucketStart: 1 }` with `unique: true`.
+5. Swap `withLock(...)` for a Mongoose transaction that inserts the booking and its slots together.
+
+Nothing in controllers, services or the client changes.
+
+---
+
+## Booking engine
+
+All rules are enforced server-side in `services/bookingService.js`:
+
+1. resource lookup (seat or room) and zone checks;
+2. rule precedence — **library defaults → zone rules → exam mode (wins last)**;
+3. duration between the zone minimum and maximum, inside open hours, same UTC day;
+4. daily minute cap for the user's local day (`tzOffset` is sent by the client);
+5. suspension and required-approval checks;
+6. friendly overlap checks (seat and same-resource-type user overlap);
+7. **bucket lock** — the booking is expanded into 15-minute buckets and written inside a serialized
+   critical section that rejects any clashing bucket, so partial overlaps (10:00–11:00 vs
+   10:30–11:30) are impossible;
+8. cancel/expire release the buckets; extend rewrites them.
+
+A background sweep (`jobs/autoRelease.js`, every `AUTO_RELEASE_INTERVAL_MS`) does three things:
+`booked` past `start + grace` without a check-in becomes `no_show` + strike, active bookings past
+`end` become `completed`, and expired suspensions are lifted.
+
+---
+
+## Tests
+
+```bash
+npm test
+```
+
+27 tests across three suites:
+
+| Suite | Covers |
+| --- | --- |
+| `tests/bookingService.test.js` | rule precedence, exam mode, duration cap, past start, partial overlap, cancel releases buckets, daily cap, blocked seats, availability statuses, auto-release no-show + strike, suspension at 3 strikes |
+| `tests/api.test.js` | health, bad password 401, `/me` strips hashes, invite-code gate, floors, availability, booking 201 then 409, my bookings, Zod 400, auth 401, role 403, block seat, layout save preserves ids, reports + members |
+| `tests/concurrency.test.js` | two simultaneous requests for one seat produce exactly one 201 and one 409; adjacent slots still succeed |
+
+Each test file gets its own throwaway `DATA_DIR`, so runs are isolated and need no database.
+
+---
+
+## API summary
+
+Base URL: `/api`. Every response is `{ success, data }` or `{ success: false, message, code }`.
+Pagination endpoints also return `meta`. Full reference: [docs/api.md](docs/api.md).
+
+| Group | Endpoints |
+| --- | --- |
+| Auth | `POST /auth/register`, `POST /auth/login`, `GET /auth/me` |
+| Library | `GET /library`, `PUT /library` (staff) |
+| Floors | `GET /floors`, `POST /floors`, `PUT /floors/:id`, `DELETE /floors/:id`, `PUT /floors/:id/layout` |
+| Zones | `GET /zones`, `POST /zones`, `PUT /zones/:id`, `DELETE /zones/:id` |
+| Seats | `GET /seats`, `GET /seats/availability`, `POST /seats`, `POST /seats/bulk`, `PUT /seats/:id`, `PATCH /seats/:id/block`, `DELETE /seats/:id` |
+| Bookings | `POST /bookings`, `GET /bookings/mine`, `GET /bookings/:id`, `POST /bookings/:id/cancel`, `POST /bookings/:id/check-in`, `PATCH /bookings/:id/extend` |
+| Admin | `GET /admin/stats`, `GET /admin/reports`, `GET /admin/bookings`, `POST /admin/bookings/:id/cancel`, `GET /admin/members`, `POST /admin/members/:id/suspend`, `POST /admin/members/:id/unsuspend`, `GET /admin/audit-logs` |
+
+Error codes: `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`,
+`409 BOOKING_CONFLICT`, `429 RATE_LIMITED`.
+
+---
+
+## Known limitations
+
+See [docs/limitations.md](docs/limitations.md) for the full, honest list. The short version:
+
+- single-process bucket lock instead of a MongoDB transaction (correct for one API instance);
+- bookings must start and end on the same UTC day; open hours are interpreted in server/UTC time;
+- no Socket.io — the map refreshes on tab focus and via the refresh button;
+- rooms are modelled and supported by the engine, but the student UI books seats only;
+- approval-gated zones exist (`AccessRequest`) but there is no librarian approval screen yet.
+
+---
+
+## AI development experience
+
+This build was produced with the Cline coding agent inside VS Code. The log of what was delegated,
+what was changed after review, and how each change was verified is in
+[docs/ai-usage.md](docs/ai-usage.md). Non-obvious decisions and the alternatives considered are in
+[docs/decisions.md](docs/decisions.md).
+
+Every AI-assisted change in this repository was verified by running the Jest suite, exercising the
+endpoint against the running server, and building the client bundle.
+
+---
+
+## Deployment
+
+- **API:** Render web service, root `server`, start `npm start`, env `JWT_SECRET`, `CLIENT_URL`,
+  `DATA_DIR` (must be a persistent disk, or migrate to Atlas).
+- **Client:** Vercel/Netlify, root `client`, build `npm run build`, env `VITE_API_URL`.
+- **Database:** MongoDB Atlas; follow the migration steps in [Data store](#data-store).
+
+Because the demo uses a JSON store, a free-tier host with an ephemeral filesystem will reset data on
+redeploy. That is why the Mongo migration path is documented rather than hidden.
+
+---
+
+## License
+
+MIT © 2026 Krish Bisen

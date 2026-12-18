@@ -1,0 +1,258 @@
+# SeatSync API reference
+
+Base URL: `http://localhost:5000/api`
+
+## Conventions
+
+- **Auth:** `Authorization: Bearer <jwt>` on every protected route.
+- **Envelope:** success → `{ "success": true, "data": ... }`; failure → `{ "success": false, "message": "...", "code": "..." }`.
+- **Pagination:** list responses may include `meta: { total, page, limit, pages }`.
+- **Validation:** every body/query is parsed with Zod; unknown keys are stripped and coercion is applied.
+- **Time:** all timestamps are ISO-8601 UTC strings. A booking must start and end on the same UTC day.
+- **Slot alignment:** the engine normalises to 15-minute buckets, so send `:00/:15/:30/:45` minutes.
+
+Error codes: `VALIDATION_ERROR` (400), `UNAUTHENTICATED` (401), `FORBIDDEN` (403),
+`NOT_FOUND` (404), `BOOKING_CONFLICT` (409), `RATE_LIMITED` (429).
+
+---
+
+## Health
+
+`GET /health` → `{ status: "ok", service, store, uptimeSeconds, time }`
+
+---
+
+## Auth
+
+### `POST /auth/register`
+
+```json
+{
+  "name": "Aarav Sharma",
+  "email": "aarav@example.com",
+  "password": "Password@123",
+  "role": "student",
+  "inviteCode": "SEATSYNC-LIB"
+}
+```
+
+`role` defaults to `student`. `librarian` requires `inviteCode` to match `LIBRARIAN_INVITE_CODE`
+(403 otherwise). `admin` is downgraded to `librarian` by this endpoint.
+
+**201** → `{ user, token }`
+
+### `POST /auth/login`
+
+```json
+{ "email": "student@seatsync.dev", "password": "Student@123" }
+```
+
+**200** → `{ user, token }` · **401** invalid credentials
+
+### `GET /auth/me` *(auth)*
+
+**200** → `{ user }` including `activeStrikes`. Never returns `passwordHash`.
+
+---
+
+## Library
+
+### `GET /library`
+
+**200** → library document: `name`, `address`, `openHours`, `settings` (`maxHoursPerDay`,
+`maxDurationMins`, `minDurationMins`, `graceMinutes`, `strikeLimit`, `suspensionHours`,
+`strikeWindowDays`, `examMode`).
+
+### `PUT /library` *(librarian | admin)*
+
+```json
+{
+  "name": "Frigga Central Library",
+  "address": "MG Road, Bengaluru",
+  "openHours": { "open": "07:00", "close": "23:00" },
+  "settings": {
+    "maxHoursPerDay": 6,
+    "graceMinutes": 15,
+    "examMode": { "enabled": true, "maxDurationMins": 60, "maxHoursPerDay": 2 }
+  }
+}
+```
+
+Nested `settings` and `settings.examMode` are merged, not replaced.
+
+---
+
+## Floors
+
+| Method | Path | Role | Notes |
+| --- | --- | --- | --- |
+| GET | `/floors` | public | each floor includes `zones[]` and `seatCount` |
+| POST | `/floors` | staff | `{ name, gridRows, gridCols }` |
+| PUT | `/floors/:id` | staff | partial |
+| DELETE | `/floors/:id` | staff | 409 if active bookings exist |
+| PUT | `/floors/:id/layout` | staff | saves the whole floor in one request |
+
+### `PUT /floors/:id/layout`
+
+```json
+{
+  "gridRows": 6,
+  "gridCols": 10,
+  "layout": { "walls": [{ "x": 4, "y": 0 }], "tables": [], "doors": [{ "x": 4, "y": 5 }] },
+  "seats": [
+    { "label": "A-01", "x": 0, "y": 0, "zoneId": "…", "isBlocked": false, "features": ["power"] }
+  ]
+}
+```
+
+Seats are matched by `label`, so unchanged seats keep their `_id` (and booking history). Seats
+missing from the payload are deleted unless they have an active booking — those are returned in
+`skipped`. **200** → `{ created, updated, skipped, seats, floor }`.
+
+---
+
+## Zones
+
+| Method | Path | Role |
+| --- | --- | --- |
+| GET | `/zones?floorId=` | public |
+| POST | `/zones` | staff |
+| PUT | `/zones/:id` | staff |
+| DELETE | `/zones/:id` | staff (409 if seats still attached) |
+
+### `POST /zones`
+
+```json
+{
+  "floorId": "…",
+  "name": "Silent Zone",
+  "type": "silent_zone",
+  "color": "#a78bfa",
+  "bookingMode": "seat",
+  "rules": {
+    "maxDurationMins": 180,
+    "minDurationMins": 30,
+    "requiresApproval": false,
+    "openHours": { "open": "07:00", "close": "23:00" },
+    "graceMinutes": 15
+  }
+}
+```
+
+`type` ∈ `reading_hall | silent_zone | group_room | incubation | computer_lab | custom`.
+`bookingMode` ∈ `seat | room | none`.
+
+---
+
+## Seats
+
+| Method | Path | Role | Notes |
+| --- | --- | --- | --- |
+| GET | `/seats?floorId=&zoneId=` | public | raw seat documents |
+| GET | `/seats/availability?floorId=&zoneId=&start=&end=` | optional auth | adds `status` per seat |
+| POST | `/seats` | staff | 409 on duplicate label or occupied cell |
+| POST | `/seats/bulk` | staff | `{ floorId, zoneId, rows, cols, startRow, startCol, prefix }` |
+| PUT | `/seats/:id` | staff | partial |
+| PATCH | `/seats/:id/block` | staff | `{ "isBlocked": true }` |
+| DELETE | `/seats/:id` | staff | 409 if active booking |
+
+Availability `status` values: `free`, `booked`, `checked_in`, `mine`, `blocked`.
+The window is capped at 12 hours.
+
+---
+
+## Bookings
+
+### `POST /bookings` *(auth)*
+
+```json
+{
+  "resourceType": "seat",
+  "resourceId": "…",
+  "start": "2026-12-19T10:00:00.000Z",
+  "end": "2026-12-19T11:00:00.000Z",
+  "tzOffset": -330
+}
+```
+
+`resourceType` ∈ `seat | room` (default `seat`). `tzOffset` is `new Date().getTimezoneOffset()`
+from the browser and is used only for the daily-cap day boundary. `attendees` is accepted for rooms.
+
+**201** → booking with `seatLabel`, `zoneName`, `floorName`, `status: "booked"`.
+
+Failure examples:
+
+| Status | Code | When |
+| --- | --- | --- |
+| 400 | VALIDATION_ERROR | bad body, duration outside limits, open-hours violation, past start |
+| 403 | FORBIDDEN | role not allowed, approval required, suspended account |
+| 409 | BOOKING_CONFLICT | seat already booked, overlapping own booking, blocked seat |
+| 429 | RATE_LIMITED | daily hour cap exceeded |
+
+### Other booking routes
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/bookings/mine?status=` | own bookings, newest first |
+| GET | `/bookings/:id` | owner or staff |
+| POST | `/bookings/:id/cancel` | `{ "reason": "..." }` optional; owner or staff |
+| POST | `/bookings/:id/check-in` | owner; only from `start` until `end` |
+| PATCH | `/bookings/:id/extend` | `{ "end": "...", "tzOffset": 0 }`; revalidates all rules |
+
+---
+
+## Admin *(librarian | admin)*
+
+### `GET /admin/stats`
+
+```json
+{
+  "library": { "name": "…", "examMode": false },
+  "totals": {
+    "seats": 90, "blockedSeats": 1, "zones": 4, "members": 4,
+    "activeBookings": 1, "occupancyPct": 1, "bookingsToday": 2,
+    "newBookingsToday": 0, "noShowsToday": 0, "suspendedMembers": 0
+  },
+  "utilization7d": [{ "date": "2026-12-12", "bookings": 3, "noShows": 1, "utilizationPct": 4 }],
+  "topZones": [{ "zoneId": "…", "name": "Reading Hall A", "color": "#38bdf8", "seats": 20, "bookings": 12 }]
+}
+```
+
+### `GET /admin/reports`
+
+`{ daily[7], hourly[6..23], zoneUtilization[], averageDurationMins }`.
+
+### `GET /admin/bookings?status=&floorId=&zoneId=&userId=&from=&to=&search=&page=&limit=`
+
+Paginated. `meta = { total, page, limit, pages }` (limit capped at 100).
+
+### `POST /admin/bookings/:id/cancel`
+
+Staff cancel with an optional reason.
+
+### `GET /admin/members?search=`
+
+Public user projection + `activeBookings`, `activeStrikes`, `isSuspended`.
+
+### `POST /admin/members/:id/suspend` · `POST /admin/members/:id/unsuspend`
+
+`{ "hours": 24 }` (default 24, max 720). Admins cannot be suspended. Unsuspend also clears strikes.
+
+### `GET /admin/audit-logs?limit=50`
+
+Newest-first staff action log (`library.update`, `zone.create`, `seat.block`, `booking.cancel`, …).
+
+---
+
+## Quick curl session
+
+```bash
+TOKEN=$(curl -s -X POST localhost:5000/api/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"student@seatsync.dev","password":"Student@123"}' | jq -r .data.token)
+
+FLOOR=$(curl -s localhost:5000/api/floors | jq -r '.data[0]._id')
+
+curl -s "localhost:5000/api/seats/availability?floorId=$FLOOR&start=2026-12-19T10:00:00.000Z&end=2026-12-19T11:00:00.000Z" \
+  -H "Authorization: Bearer $TOKEN" | jq '.data.seats[0]'
+```
