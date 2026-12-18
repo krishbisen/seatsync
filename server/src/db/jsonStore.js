@@ -36,12 +36,40 @@ let lockChain = Promise.resolve();
 const clone = (value) => (value == null ? value : JSON.parse(JSON.stringify(value)));
 const fileFor = (name) => path.join(env.dataDir, `${name}.json`);
 
+function writeAtomic(target, contents) {
+  const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, contents);
+
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    try {
+      fs.renameSync(tmp, target);
+      return;
+    } catch (err) {
+      const retryable = ['EPERM', 'EBUSY', 'EACCES'].includes(err.code);
+      if (!retryable) throw err;
+      if (attempt === 5) {
+        // Windows antivirus/indexers can keep a handle open; fall back to a
+        // direct overwrite so a single rename never takes the process down.
+        fs.writeFileSync(target, contents);
+        try {
+          fs.unlinkSync(tmp);
+        } catch {
+          /* ignore */
+        }
+        return;
+      }
+      // Synchronous short backoff — writes are already serialized.
+      const until = Date.now() + 25 * (attempt + 1);
+      while (Date.now() < until) {
+        /* spin */
+      }
+    }
+  }
+}
+
 function flushCollection(name) {
   writeChain = writeChain.then(() => {
-    const target = fileFor(name);
-    const tmp = `${target}.tmp`;
-    fs.writeFileSync(tmp, `${JSON.stringify(state.data[name], null, 2)}\n`);
-    fs.renameSync(tmp, target);
+    writeAtomic(fileFor(name), `${JSON.stringify(state.data[name], null, 2)}\n`);
   });
   return writeChain;
 }

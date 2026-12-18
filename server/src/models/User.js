@@ -12,7 +12,7 @@ module.exports = {
   list: () => users.find(),
   publicView(user) {
     if (!user) return null;
-    const { passwordHash, ...rest } = user;
+    const { passwordHash: _passwordHash, ...rest } = user;
     return rest;
   },
 };
