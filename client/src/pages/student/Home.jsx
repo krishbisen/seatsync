@@ -1,0 +1,155 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { api } from '../../api/client';
+import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
+import { useBookings } from '../../hooks/useBookings';
+import StatCard from '../../components/common/StatCard';
+import MyBookingCard from '../../components/booking/MyBookingCard';
+import { formatDate, formatTime, roundUpToQuarter } from '../../utils/datetime';
+
+export default function Home() {
+  const { user } = useAuth();
+  const toast = useToast();
+  const { bookings, loading, refresh } = useBookings();
+  const [freeNow, setFreeNow] = useState(null);
+
+  const window = useMemo(() => {
+    const start = roundUpToQuarter(new Date());
+    return {
+      start: start.toISOString(),
+      end: new Date(start.getTime() + 60 * 60000).toISOString(),
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    api.floors
+      .list()
+      .then((floors) => {
+        if (!floors[0]) return null;
+        return api.seats.availability({
+          floorId: floors[0]._id,
+          start: window.start,
+          end: window.end,
+        });
+      })
+      .then((data) => {
+        if (!active || !data) return;
+        setFreeNow(data.seats.filter((seat) => seat.status === 'free').length);
+      })
+      .catch(() => active && setFreeNow(null));
+    return () => {
+      active = false;
+    };
+  }, [window]);
+
+  const active = bookings.filter((b) => ['booked', 'checked_in'].includes(b.status));
+  const upcoming = active
+    .filter((b) => new Date(b.end) > new Date())
+    .sort((a, b) => a.start.localeCompare(b.start));
+  const next = upcoming[0];
+
+  const quickCheckIn = async (booking) => {
+    try {
+      await api.bookings.checkIn(booking._id);
+      toast.success('Checked in — have a productive session');
+      refresh();
+    } catch (err) {
+      toast.error(err.message);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <section className="card card-pad relative overflow-hidden">
+        <div className="relative z-10 max-w-2xl">
+          <span className="chip border-sky-400/30 bg-sky-500/10 text-sky-300">
+            {user?.role === 'student' ? 'Member' : 'Staff'} · {user?.memberId}
+          </span>
+          <h1 className="mt-4 text-3xl font-black text-white sm:text-4xl">
+            Hey {user?.name?.split(' ')[0]}, find your seat.
+          </h1>
+          <p className="mt-2 text-sm text-slate-400">
+            The map shows live availability for the slot you choose. Book, check in, extend or
+            cancel from one place.
+          </p>
+          <div className="mt-5 flex flex-wrap gap-2">
+            <Link to="/map" className="btn-primary">Open seat map</Link>
+            <Link to="/bookings" className="btn-ghost">My bookings</Link>
+            {['librarian', 'admin'].includes(user?.role) && (
+              <Link to="/admin/map-editor" className="btn-ghost">Edit floor plan</Link>
+            )}
+          </div>
+        </div>
+        <div className="pointer-events-none absolute -right-10 -top-10 h-56 w-56 rounded-full bg-sky-500/20 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-16 right-24 h-48 w-48 rounded-full bg-violet-500/20 blur-3xl" />
+      </section>
+
+      <section className="grid gap-4 sm:grid-cols-3">
+        <StatCard
+          label="Free seats next hour"
+          value={freeNow === null ? '—' : freeNow}
+          hint="First floor · live availability"
+          accent="text-emerald-300"
+        />
+        <StatCard
+          label="My active bookings"
+          value={loading ? '—' : active.length}
+          hint="Booked or checked in"
+          accent="text-sky-300"
+        />
+        <StatCard
+          label="Next session"
+          value={next ? formatTime(next.start) : '—'}
+          hint={next ? `${next.seatLabel} · ${formatDate(next.start)}` : 'Nothing scheduled'}
+          accent="text-violet-300"
+        />
+      </section>
+
+      <section className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-semibold text-white">Upcoming</h2>
+            <Link to="/bookings" className="text-xs font-semibold text-sky-400 hover:text-sky-300">
+              View all
+            </Link>
+          </div>
+
+          {upcoming.length === 0 && !loading && (
+            <div className="card card-pad text-sm text-slate-400">
+              No upcoming bookings yet. Pick a free seat on the map to get started.
+            </div>
+          )}
+
+          {upcoming.slice(0, 3).map((booking) => (
+            <MyBookingCard key={booking._id} booking={booking} onCheckIn={quickCheckIn} />
+          ))}
+        </div>
+
+        <aside className="card card-pad">
+          <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
+            How SeatSync works
+          </h2>
+          <ol className="mt-4 space-y-4 text-sm">
+            {[
+              ['1', 'Pick a slot', 'Choose a floor, date and a 15-minute aligned window.'],
+              ['2', 'Book a free seat', 'Green seats are free for that window; your holds show violet.'],
+              ['3', 'Check in', 'Check in within the grace period or the seat is released with a strike.'],
+            ].map(([step, title, body]) => (
+              <li key={step} className="flex gap-3">
+                <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-white/5 text-xs font-bold text-sky-300">
+                  {step}
+                </span>
+                <div>
+                  <p className="font-medium text-white">{title}</p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-slate-500">{body}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </aside>
+      </section>
+    </div>
+  );
+}
