@@ -1,77 +1,69 @@
 # Known limitations
 
-This is a deliberate list, not an accident log. Each item states the current behaviour, why it was
-chosen for this build, and what the production version should do instead.
+A deliberate list: current behaviour, why, and the upgrade path. Items fixed in this pass are
+recorded in the commit history, not here.
 
 ## 1. Persistence is a JSON store, not MongoDB
 
-`server/src/db/jsonStore.js` keeps documents in memory and flushes JSON files on write. It is safe
-for one Node process and is backed by serialized, atomic writes (temp file + rename with retries).
+`server/src/db/jsonStore.js` keeps documents in memory and flushes JSON files atomically. Safe for a
+single Node process.
 
-- **Why:** MongoDB is not installed in this environment; the assessment brief allowed a mock store.
-- **Risk:** a second API instance would have its own copy of the data.
-- **Upgrade:** the repository layer is Mongoose-shaped. See the migration steps in the README.
+- **Why:** no MongoDB in this environment.
+- **Risk:** a second API replica would have its own copy; a corrupt file is backed up and (outside
+  production) replaced, so production should not run on this adapter.
+- **Upgrade:** the repository layer is Mongoose-shaped, but the migration is not a one-file change —
+  every model call must become async. Steps are in the README.
 
 ## 2. Concurrency protection is a process lock
 
-The booking engine expands each booking into 15-minute buckets and writes them inside `withLock()`.
-Two simultaneous requests for the same seat produce exactly one booking (covered by a test). This is
-not a database transaction:
+Bookings expand into 15-minute buckets written inside `withLock()`, and `BookingSlot.insertMany`
+enforces uniqueness before writing. Two simultaneous requests for one seat produce exactly one
+booking (tested).
 
-- **Why:** no database, and MongoDB transactions require a replica set.
-- **Risk:** multiple API replicas would not share the lock.
-- **Upgrade:** unique index on `BookingSlot { resourceId, bucketStart }` inside a Mongo transaction.
+- **Risk:** multiple API instances would not share the lock.
+- **Upgrade:** unique index on `{ resourceId, bucketStart }` inside a Mongo transaction, plus a
+  `{ userId, resourceType, bucketStart }` index for the per-user overlap rule.
 
-## 3. Bookings are same-day and use server time for open hours
+## 3. Check-in has no presence proof
 
-A booking must start and end on the same UTC day. Open hours are compared in UTC minutes, not the
-library's local timezone.
+Check-in is a button available from the start time until the end. A member can check in remotely.
 
-- **Why:** avoids ambiguous midnight-crossing semantics in the MVP.
-- **Risk:** a library outside UTC sees "07:00" as 07:00 UTC.
-- **Upgrade:** store the library timezone and convert open hours per request; allow crossing midnight.
+- **Why:** QR scanning needs a staff scanner UI and a signed token; out of scope for this pass.
+- **Upgrade:** signed check-in token/QR displayed in the booking, scanned by staff, plus optional
+  geofence.
 
 ## 4. No realtime transport
 
-Socket.io is in the blueprint but optional. The map refreshes on window focus and via a refresh
-button; the API is stateless.
-
-- **Upgrade:** emit `booking:created|cancelled|checked_in` events and subscribe on the map.
+Socket.io is optional in the blueprint. The map refreshes on focus and via a button.
 
 ## 5. Rooms are modelled but not exposed in the student UI
 
-`resourceType: "room"` is fully supported by the booking service (capacity validation, attendees,
-polymorphic lookups) and the `Room` model exists. There is no room editor screen or room list, so the
-client only books seats.
+`resourceType: "room"`, capacity and attendees are enforced by the engine and the `Room` model
+exists, but there is no room editor or room picker screen.
 
-- **Upgrade:** room grid in the editor and a room picker in the map page.
+## 6. Map editor is capped at the MVP feature set
 
-## 6. Approval flow is backend-only
+Grid resize, seat add/erase, block, zone paint, walls, tables, doors, bulk rows, single-PUT save.
+No drag-and-drop, undo/redo, layout history or background floor-plan images.
 
-Zones can require approval, and the engine checks `AccessRequest`. There is no member request screen
-and no librarian approval inbox yet, so enabling `requiresApproval` on a zone makes it unbookable for
-students until an admin inserts an approved request.
+## 7. Client time picker assumes the browser is in the library timezone
 
-- **Upgrade:** request form on the map page, approval queue in the dashboard.
+The server interprets dates/times in the library's IANA timezone, but the browser builds the ISO
+instant using its own timezone. For a member sitting in the library (the normal case) this matches.
+A member in another timezone would see the window shifted.
 
-## 7. Daily cap uses the browser's UTC offset
+- **Upgrade:** send `date` + `HH:MM` and let the server resolve the instant in the library timezone.
 
-The client sends `tzOffset`; the cap is computed on the user's local day. A malicious client could
-send a different offset. This only affects fairness accounting, not seat conflicts.
+## 8. Screenshots and demo recording are not in the repo
 
-- **Upgrade:** store the member's timezone on the profile and ignore client hints.
+`docs/screenshots/` has instructions only. Capture them before submission.
 
-## 8. Map editor is capped at the MVP feature set
+## 9. Client tests are missing
 
-Supported: grid resize, seat add/erase, block, zone paint, walls, tables, doors, bulk rows, single-PUT
-save. Not supported: drag-and-drop, undo/redo, layout version history, background floor-plan images.
+34 backend tests cover the rules, API contracts and the concurrency race. The React UI is verified by
+a production build and manual QA; there are no component tests yet.
 
-## 9. No screenshots yet
+## 10. Demo mode still exists in development
 
-`docs/screenshots/` is empty in this commit. Capture the deployed or local UI before submitting.
-
-## 10. Test coverage is concentrated on the backend
-
-27 tests cover the booking rules, API contracts (including 401/403/409 paths) and the concurrency
-race. There are no React component tests; UI correctness was verified manually and by a production
-build.
+`npm run dev` seeds a demo library and accounts. In production seeding is off unless
+`SEED_DEMO=true`, and the server refuses to boot with default secrets or the default invite code.

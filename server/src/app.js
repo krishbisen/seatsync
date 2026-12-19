@@ -28,7 +28,12 @@ function createApp() {
     .filter(Boolean);
 
   // Capacitor serves the packaged app from these origins.
-  const mobileOrigins = ['capacitor://localhost', 'ionic://localhost', 'http://localhost'];
+  const mobileOrigins = [
+    'capacitor://localhost',
+    'ionic://localhost',
+    'http://localhost',
+    'https://localhost',
+  ];
   const originAllowList = [...allowedOrigins, ...mobileOrigins];
 
   app.use(

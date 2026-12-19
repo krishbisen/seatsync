@@ -41,7 +41,11 @@ Librarian self-registration requires the invite code from `LIBRARIAN_INVITE_CODE
 | Student map | Floor tabs, zone chips, feature filter, date + 15-minute slot picker, live availability colours, legend, zone rules panel |
 | Booking engine | Server-side rules: duration bounds, open hours, daily cap, approval zones, blocked seats, double-booking prevention, same-user overlap prevention, extend, cancel, check-in |
 | Concurrency | 15-minute bucket slots with a uniqueness check inside a serialized critical section; partial overlaps are impossible |
-| Fair use | No-show detection after the grace period, strike decay by age, automatic suspension at the strike limit |
+| Fair use | No-show detection after the grace period, strike decay by age, automatic suspension at the strike limit, late-cancel strikes, active-booking caps, advance-booking window |
+| Security | Helmet headers, rate limits on auth and booking writes, timing-safe invite check, JWT algorithm/issuer pinning, production secret guards, no demo seeding in production |
+| Approvals | Members request access to approval-gated zones; staff approve or reject from an Approvals page |
+| Android | Capacitor project + GitHub Actions workflow that builds a debug `.apk` and uploads it as an artifact |
+| Timezone | All open-hours, same-day and daily-cap logic runs in the library's IANA timezone (default `Asia/Kolkata`) |
 | Auto-release | Background sweep completes expired bookings, no-shows un-checked-in bookings and frees buckets, lifts expired suspensions |
 | Librarian tools | Dashboard KPIs + 7-day utilisation chart, bookings table with staff cancel, member list with suspend/reinstate, reports (daily, hourly, per-zone), settings & exam mode |
 | Quality | Zod validation on every body/query, response envelope, typed error codes, Jest + Supertest suites (27 tests), ESLint + Prettier configs, GitHub Actions CI |
@@ -150,6 +154,17 @@ origin.
 
 ---
 
+## Android APK
+
+The client is wrapped with Capacitor. Because this machine has no JDK/Android SDK, the APK is built
+by GitHub Actions and published as a downloadable artifact:
+
+**Actions → Android APK → Run workflow** (set `api_url` to `http://<PC-LAN-IP>:5000/api`).
+
+Full instructions, including the firewall rule and the emulator address: [docs/android.md](docs/android.md).
+
+---
+
 ## Data store
 
 MongoDB is intentionally not installed for this build. `server/src/db/jsonStore.js` is the only
@@ -163,15 +178,18 @@ What that gives you:
 - writes are serialized and flushed atomically (temp file + rename, with Windows-safe retries);
 - `withLock()` provides the critical section the booking engine needs.
 
-**Migrating to MongoDB later**
+**Migrating to MongoDB later — this is not a single-module swap**
 
-1. `npm i mongoose` in `server`.
-2. Create `server/src/db/mongo.js` exporting `connect()` and a `getModel(name)`.
-3. Replace the collection helpers in each model with Mongoose equivalents (the method names line up).
-4. Add a compound index on `BookingSlot { resourceId: 1, bucketStart: 1 }` with `unique: true`.
-5. Swap `withLock(...)` for a Mongoose transaction that inserts the booking and its slots together.
+Every model call today is synchronous (`User.findById(...)` returns a value); Mongoose is async, so
+the middleware, services, controllers, `autoRelease.js`, seed and tests all become `async`. The
+repository shape keeps the change contained, but budget a day, not an hour:
 
-Nothing in controllers, services or the client changes.
+1. `npm i mongoose`, add `MONGO_URI` to `env.js`, and `await connect()` before `listen`.
+2. Convert the 11 models to schemas; store `Date` values instead of ISO strings.
+3. Add the indexes: unique `(resourceId, bucketStart)` on booking slots, unique `(email)`,
+   `{ floorId, label }` and `{ floorId, x, y }` on seats, plus booking lookup indexes.
+4. Replace `withLock(...)` with the slot-first insert pattern (or a transaction on a replica set).
+5. Move tests to `mongodb-memory-server` (replica set if using transactions).
 
 ---
 
@@ -202,11 +220,12 @@ A background sweep (`jobs/autoRelease.js`, every `AUTO_RELEASE_INTERVAL_MS`) doe
 npm test
 ```
 
-27 tests across three suites:
+34 tests across four suites:
 
 | Suite | Covers |
 | --- | --- |
 | `tests/bookingService.test.js` | rule precedence, exam mode, duration cap, past start, partial overlap, cancel releases buckets, daily cap, blocked seats, availability statuses, auto-release no-show + strike, suspension at 3 strikes |
+| `tests/policies.test.js` | IST open hours (09:00 accepted, 06:00 rejected), 15-minute alignment, advance window, active-booking cap, late-cancel strike, approval flow end to end |
 | `tests/api.test.js` | health, bad password 401, `/me` strips hashes, invite-code gate, floors, availability, booking 201 then 409, my bookings, Zod 400, auth 401, role 403, block seat, layout save preserves ids, reports + members |
 | `tests/concurrency.test.js` | two simultaneous requests for one seat produce exactly one 201 and one 409; adjacent slots still succeed |
 
@@ -227,7 +246,8 @@ Pagination endpoints also return `meta`. Full reference: [docs/api.md](docs/api.
 | Zones | `GET /zones`, `POST /zones`, `PUT /zones/:id`, `DELETE /zones/:id` |
 | Seats | `GET /seats`, `GET /seats/availability`, `POST /seats`, `POST /seats/bulk`, `PUT /seats/:id`, `PATCH /seats/:id/block`, `DELETE /seats/:id` |
 | Bookings | `POST /bookings`, `GET /bookings/mine`, `GET /bookings/:id`, `POST /bookings/:id/cancel`, `POST /bookings/:id/check-in`, `PATCH /bookings/:id/extend` |
-| Admin | `GET /admin/stats`, `GET /admin/reports`, `GET /admin/bookings`, `POST /admin/bookings/:id/cancel`, `GET /admin/members`, `POST /admin/members/:id/suspend`, `POST /admin/members/:id/unsuspend`, `GET /admin/audit-logs` |
+| Admin | `GET /admin/stats`, `GET /admin/reports`, `GET /admin/bookings`, `POST /admin/bookings/:id/cancel`, `GET /admin/members`, `POST /admin/members/:id/suspend`, `POST /admin/members/:id/unsuspend`, `GET /admin/audit-logs`, `GET /admin/access-requests`, `PATCH /admin/access-requests/:id` |
+| Access requests | `POST /access-requests`, `GET /access-requests/mine` |
 
 Error codes: `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`,
 `409 BOOKING_CONFLICT`, `429 RATE_LIMITED`.
@@ -239,10 +259,10 @@ Error codes: `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `40
 See [docs/limitations.md](docs/limitations.md) for the full, honest list. The short version:
 
 - single-process bucket lock instead of a MongoDB transaction (correct for one API instance);
-- bookings must start and end on the same UTC day; open hours are interpreted in server/UTC time;
-- no Socket.io — the map refreshes on tab focus and via the refresh button;
+- no QR/presence proof at check-in — check-in is trust-based within the grace window;
 - rooms are modelled and supported by the engine, but the student UI books seats only;
-- approval-gated zones exist (`AccessRequest`) but there is no librarian approval screen yet.
+- no Socket.io — the map refreshes on tab focus and via the refresh button;
+- demo data is JSON files, so a host with an ephemeral disk resets on redeploy unless Atlas is wired.
 
 ---
 

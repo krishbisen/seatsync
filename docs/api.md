@@ -244,6 +244,46 @@ Newest-first staff action log (`library.update`, `zone.create`, `seat.block`, `b
 
 ---
 
+## Access requests
+
+### `POST /access-requests` *(auth)*
+
+```json
+{ "zoneId": "…", "reason": "Final year project work" }
+```
+
+**201** → request with `status: "pending"`. 400 if the zone does not require approval, 409 if a
+request is already pending or approved.
+
+### `GET /access-requests/mine` *(auth)*
+
+Requests for the signed-in member, newest first, with `floorName`.
+
+### `GET /admin/access-requests?status=pending` *(staff)*
+
+### `PATCH /admin/access-requests/:id` *(staff)*
+
+```json
+{ "status": "approved", "note": "Verified with the department" }
+```
+
+Approval immediately unlocks booking in that zone for the member.
+
+---
+
+## Booking policy additions
+
+- Start and end must fall on a **15-minute boundary**; unaligned times return 400 instead of a false
+  conflict.
+- Open hours, the same-day rule and the daily cap are evaluated in the **library timezone**
+  (`library.timezone`, default `Asia/Kolkata`).
+- `maxAdvanceDays` (default 14) caps how far ahead a booking can be made.
+- `maxActiveBookings` (default 3) caps concurrent active bookings per member.
+- Cancelling a `booked` reservation inside `lateCancelMins` (default 30) records a `late_cancel`
+  strike; staff cancellations do not.
+
+---
+
 ## Quick curl session
 
 ```bash

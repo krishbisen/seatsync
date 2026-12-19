@@ -21,6 +21,10 @@ build/
 coverage/
 .vite/
 
+# generated Capacitor Android project (recreated by `npx cap add android`)
+client/android/
+client/android/.gradle/
+
 # logs
 npm-debug.log*
 yarn-debug.log*

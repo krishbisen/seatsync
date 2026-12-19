@@ -1,0 +1,72 @@
+name: Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: API base URL baked into the APK
+        required: false
+        default: http://192.168.1.2:5000/api
+  push:
+    branches: [main]
+    paths:
+      - 'client/**'
+      - '.github/workflows/android.yml'
+
+jobs:
+  apk:
+    name: Build debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      - run: npm ci
+
+      - name: Build web bundle
+        run: npm run build --workspace client
+        env:
+          VITE_API_URL: ${{ github.event.inputs.api_url || 'http://192.168.1.2:5000/api' }}
+
+      - name: Add Android platform
+        working-directory: client
+        run: npx cap add android
+
+      - name: Sync web assets
+        working-directory: client
+        run: npx cap sync android
+
+      - name: Allow cleartext HTTP to the LAN API
+        working-directory: client/android/app/src/main
+        run: |
+          node -e "
+            const fs=require('fs');
+            const p='AndroidManifest.xml';
+            let xml=fs.readFileSync(p,'utf8');
+            if(!xml.includes('usesCleartextTraffic')){
+              xml=xml.replace('<application','<application android:usesCleartextTraffic=\"true\"');
+              fs.writeFileSync(p,xml);
+            }
+          "
+
+      - name: Assemble debug APK
+        working-directory: client/android
+        run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: seatsync-debug-apk
+          path: client/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

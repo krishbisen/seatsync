@@ -1,0 +1,12 @@
+{
+  "appId": "dev.seatsync.app",
+  "appName": "SeatSync",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true
+  }
+}
