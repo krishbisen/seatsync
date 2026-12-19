@@ -47,6 +47,11 @@ export default function SeatMap() {
         setLibrary(libraryData);
         if (list[0]) setFloorId(list[0]._id);
         setApprovals(myRequests);
+
+        // Never default to a slot outside the library's opening hours.
+        const open = libraryData.openHours?.open || '07:00';
+        const close = libraryData.openHours?.close || '23:00';
+        setStartTime((current) => (current < open || current >= close ? open : current));
       })
       .catch((err) => toast.error(err.message));
     return () => {

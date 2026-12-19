@@ -72,7 +72,8 @@ async function register({ name, email, password, role = 'student', inviteCode })
     memberId: nextMemberId(),
     strikes: [],
     suspendedUntil: null,
-    isApproved: finalRole === 'student',
+    // The invite code is the gate for staff, so every accepted account is active.
+    isApproved: true,
   });
 
   return { user: User.publicView(user), token: signToken(user) };
@@ -83,6 +84,9 @@ async function login({ email, password }) {
   const matches = await bcrypt.compare(password, user ? user.passwordHash : DUMMY_HASH);
   if (!user || !matches) {
     throw new ApiError(401, 'Invalid email or password', 'UNAUTHENTICATED');
+  }
+  if (user.isApproved === false) {
+    throw new ApiError(403, 'Your account is waiting for librarian approval', 'FORBIDDEN');
   }
 
   return { user: User.publicView(user), token: signToken(user) };
