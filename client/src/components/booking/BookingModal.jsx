@@ -13,6 +13,7 @@ export default function BookingModal({ seat, startIso, endIso, graceMinutes = 15
   const toast = useToast();
   const duration = Math.round((new Date(endIso) - new Date(startIso)) / 60000);
   const checkInBy = new Date(new Date(startIso).getTime() + graceMinutes * 60000);
+  const alreadyMine = seat.status === 'mine';
 
   const book = async () => {
     setBusy(true);
@@ -83,12 +84,23 @@ export default function BookingModal({ seat, startIso, endIso, graceMinutes = 15
           no-show strike is recorded. The seat frees up again at {formatTime(endIso)}.
         </p>
 
+        {alreadyMine && (
+          <p className="mt-3 rounded-xl border border-violet-400/30 bg-violet-500/10 px-3 py-2 text-sm text-violet-200">
+            You already hold this seat for this window. Manage it from My bookings.
+          </p>
+        )}
+
         <div className="mt-5 flex justify-end gap-2">
           <button type="button" onClick={onClose} className="btn-ghost">
-            Cancel
+            Close
           </button>
-          <button type="button" onClick={book} className="btn-primary" disabled={busy}>
-            {busy ? 'Booking…' : 'Book this seat'}
+          <button
+            type="button"
+            onClick={book}
+            className="btn-primary"
+            disabled={busy || alreadyMine}
+          >
+            {busy ? 'Booking…' : alreadyMine ? 'Already yours' : 'Book this seat'}
           </button>
         </div>
       </div>

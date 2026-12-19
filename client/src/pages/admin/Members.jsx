@@ -28,6 +28,7 @@ export default function Members() {
   }, []);
 
   const suspend = async (member) => {
+    if (!window.confirm(`Suspend ${member.name} for 24 hours?`)) return;
     setBusy(true);
     try {
       await api.admin.suspend(member._id, 24);

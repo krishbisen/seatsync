@@ -36,8 +36,10 @@ export default function MyBookings() {
     }
   };
 
-  const cancel = (booking) =>
-    run(() => api.bookings.cancel(booking._id, 'Cancelled by member'), 'Booking cancelled');
+  const cancel = (booking) => {
+    if (!window.confirm(`Cancel your booking for ${booking.seatLabel}?`)) return undefined;
+    return run(() => api.bookings.cancel(booking._id, 'Cancelled by member'), 'Booking cancelled');
+  };
 
   const checkIn = (booking) =>
     run(() => api.bookings.checkIn(booking._id), 'Checked in — have a good session');

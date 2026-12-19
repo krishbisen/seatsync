@@ -403,6 +403,9 @@ export default function SeatMap() {
               onSelect={handleSelect}
             />
           )}
+          <p className="mt-2 text-[11px] text-slate-500 lg:hidden">
+            Swipe the grid sideways to reach every seat.
+          </p>
         </div>
 
         <aside className="space-y-4">
