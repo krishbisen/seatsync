@@ -17,6 +17,10 @@ plan inside the app instead of hardcoding it.
 
 ## Demo credentials
 
+These are for **local development seeding only** and are never shown inside the app. The login
+screen has separate **Member** and **Librarian** tabs and no demo shortcuts. In production, seeding
+is disabled unless `SEED_DEMO=true`.
+
 | Role | Email | Password |
 | --- | --- | --- |
 | Student | `student@seatsync.dev` | `Student@123` |
@@ -162,6 +166,21 @@ by GitHub Actions and published as a downloadable artifact:
 **Actions → Android APK → Run workflow** (set `api_url` to `http://<PC-LAN-IP>:5000/api`).
 
 Full instructions, including the firewall rule and the emulator address: [docs/android.md](docs/android.md).
+
+The APK respects Android 15 edge-to-edge: the status bar is not overlaid on the WebView, safe-area
+insets are applied to the header and bottom tabs, and the layout is thumb-reachable (bottom
+navigation on phones, 44px minimum tap targets, 16px inputs so the keyboard does not zoom the page).
+
+---
+
+## Mobile layout
+
+- **Login:** Member / Librarian tabs, no demo credentials on screen.
+- **Bottom tab bar** on phones (Home / Map / Bookings / Profile; staff get Dashboard / Editor /
+  Bookings / Reports), with the full link list still in the top menu.
+- **Safe areas:** `env(safe-area-inset-*)` padding for notches, status bar and gesture bar.
+- **Seat map** scrolls horizontally by design so seat tiles stay tappable.
+- **Toasts** sit above the tab bar; modals cap at `90dvh` and scroll.
 
 ---
 

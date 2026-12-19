@@ -14,7 +14,12 @@ http.interceptors.response.use(
   (response) => response.data,
   (error) => {
     const body = error.response?.data;
-    const wrapped = new Error(body?.message || error.message || 'Something went wrong');
+    const isNetwork = !error.response;
+    const wrapped = new Error(
+      isNetwork
+        ? 'Cannot reach the server. Check that the API is running and the address is correct.'
+        : body?.message || error.message || 'Something went wrong'
+    );
     wrapped.status = error.response?.status;
     wrapped.code = body?.code;
     throw wrapped;

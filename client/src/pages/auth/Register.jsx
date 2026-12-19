@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 
@@ -7,11 +7,12 @@ export default function Register() {
   const { register, busy } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [form, setForm] = useState({
     name: '',
     email: '',
     password: '',
-    role: 'student',
+    role: searchParams.get('role') === 'librarian' ? 'librarian' : 'student',
     inviteCode: '',
   });
   const [error, setError] = useState(null);

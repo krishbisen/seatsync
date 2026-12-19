@@ -49,6 +49,7 @@ cd android
 - Talks directly to `VITE_API_URL` (no Vite proxy).
 - Keeps the session token in WebView `localStorage`.
 - Shows the same student and librarian screens; the API decides permissions.
+- Keeps the WebView below the status bar (`@capacitor/status-bar`) and pads for gesture-bar insets.
 
 ## Known constraints
 

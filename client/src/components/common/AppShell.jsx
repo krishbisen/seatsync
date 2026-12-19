@@ -1,5 +1,6 @@
 import { Outlet } from 'react-router-dom';
 import Navbar from './Navbar';
+import MobileNav from './MobileNav';
 import { useAuth } from '../../context/AuthContext';
 import { formatDate } from '../../utils/datetime';
 
@@ -19,10 +20,11 @@ export default function AppShell() {
           </div>
         </div>
       )}
-      <main className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
+      <main className="mx-auto w-full max-w-7xl px-4 pb-28 pt-6 sm:px-6 sm:pt-8 lg:pb-10">
         <Outlet />
       </main>
-      <footer className="mx-auto max-w-7xl px-4 pb-8 text-xs text-slate-600 sm:px-6">
+      <MobileNav />
+      <footer className="native-safe-bottom mx-auto hidden max-w-7xl px-4 pb-8 pt-2 text-xs text-slate-600 sm:px-6 lg:block">
         SeatSync · Library seat reservations
       </footer>
     </div>
