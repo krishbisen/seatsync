@@ -80,7 +80,7 @@ export default function SeatMap() {
     (mins) => startDate && closeAt && startDate.getTime() + mins * 60000 <= closeAt.getTime()
   );
 
-  const windowIssue = useMemo(() => {
+  const windowIssue = (() => {
     if (!startDate || !endDate) return 'Pick a start time';
     if (endDate <= startDate) return 'End time must be after the start time';
     if (startDate.toDateString() !== endDate.toDateString()) {
@@ -88,7 +88,7 @@ export default function SeatMap() {
     }
     if (startDate.getTime() < Date.now() - 5 * 60000) return 'Pick a start time in the future';
     return null;
-  }, [startDate, endDate]);
+  })();
 
   const window = windowIssue
     ? null

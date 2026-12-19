@@ -37,7 +37,7 @@ export default function Register() {
   };
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-4 py-10">
+    <div className="native-safe-top native-safe-bottom mx-auto flex min-h-screen max-w-md flex-col justify-center px-4 py-10">
       <div className="card card-pad">
         <h1 className="text-2xl font-bold text-white">Create your account</h1>
         <p className="mt-1 text-sm text-slate-400">

@@ -34,7 +34,7 @@ export default function Login() {
   const activeTab = TABS.find((tab) => tab.key === mode);
 
   return (
-    <div className="mx-auto grid min-h-screen max-w-6xl items-center gap-8 px-4 py-10 lg:grid-cols-2 lg:px-6">
+    <div className="native-safe-top native-safe-bottom mx-auto grid min-h-screen max-w-6xl items-center gap-8 px-4 py-10 lg:grid-cols-2 lg:px-6">
       <section className="hidden lg:block">
         <span className="chip border-sky-400/30 bg-sky-500/10 text-sky-300">
           Library seat reservations

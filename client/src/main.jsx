@@ -13,6 +13,13 @@ if (Capacitor.isNativePlatform()) {
   StatusBar.setBackgroundColor({ color: '#070b16' }).catch(() => {});
 }
 
+// Browser install (PWA). Inside the APK the assets are already local, so skip it.
+if ('serviceWorker' in navigator && !Capacitor.isNativePlatform()) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}
+
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <App />

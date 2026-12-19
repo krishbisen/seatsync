@@ -181,6 +181,9 @@ navigation on phones, 44px minimum tap targets, 16px inputs so the keyboard does
 - **Safe areas:** `env(safe-area-inset-*)` padding for notches, status bar and gesture bar.
 - **Seat map** scrolls horizontally by design so seat tiles stay tappable.
 - **Toasts** sit above the tab bar; modals cap at `90dvh` and scroll.
+- **Installable (PWA):** open the site in Chrome/Safari → *Add to Home Screen*. A manifest, maskable
+  icons and a service worker (offline shell, never caches `/api`) are included. The APK remains the
+  better option for Android.
 
 ---
 

@@ -1,5 +1,5 @@
-import { NavLink, useNavigate } from 'react-router-dom';
-import { useState } from 'react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 
 const studentLinks = [
@@ -23,7 +23,13 @@ const staffLinks = [
 export default function Navbar() {
   const { user, isStaff, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [open, setOpen] = useState(false);
+
+  // Close the mobile menu whenever the route changes.
+  useEffect(() => {
+    setOpen(false);
+  }, [location.pathname]);
 
   const links = isStaff ? [...studentLinks.slice(0, 2), ...staffLinks] : studentLinks;
 

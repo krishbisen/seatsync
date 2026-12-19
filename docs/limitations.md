@@ -36,6 +36,11 @@ Check-in is a button available from the start time until the end. A member can c
 
 Socket.io is optional in the blueprint. The map refreshes on focus and via a button.
 
+## 4b. The PWA caches the shell, not your data
+
+The service worker serves cached static assets offline and always hits the network for `/api`.
+Offline booking and background sync are not implemented.
+
 ## 5. Rooms are modelled but not exposed in the student UI
 
 `resourceType: "room"`, capacity and attendees are enforced by the engine and the `Room` model
