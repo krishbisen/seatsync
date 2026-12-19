@@ -55,3 +55,32 @@ test('adjacent slots after an existing booking are allowed', async () => {
     .send({ resourceId: seat._id, ...second });
   expect(next.status).toBe(201);
 });
+
+test('two different members racing for one seat produce one 201 and one 409', async () => {
+  // Two brand-new accounts, so seeded bookings and caps cannot mask the race.
+  const register = (email, name) =>
+    request(app)
+      .post('/api/auth/register')
+      .send({ name, email, password: 'Password@123' });
+
+  const one = await register('racer.one@seatsync.dev', 'Racer One');
+  const two = await register('racer.two@seatsync.dev', 'Racer Two');
+  expect(one.status).toBe(201);
+  expect(two.status).toBe(201);
+
+  const range = isoRange(15, 60);
+  const [a, b] = await Promise.all([
+    request(app)
+      .post('/api/bookings')
+      .set(auth(one.body.data.token))
+      .send({ resourceId: seat._id, ...range }),
+    request(app)
+      .post('/api/bookings')
+      .set(auth(two.body.data.token))
+      .send({ resourceId: seat._id, ...range }),
+  ]);
+
+  expect([a.status, b.status].sort()).toEqual([201, 409]);
+  const loser = a.status === 409 ? a : b;
+  expect(loser.body.code).toBe('BOOKING_CONFLICT');
+});
