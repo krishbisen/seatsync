@@ -10,18 +10,32 @@ const openHours = z.object({ open: timeString, close: timeString });
 
 const objectId = z.string().min(6, 'Invalid id');
 
-const registerSchema = z.object({
-  name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80),
-  email: z.string().trim().email('Enter a valid email'),
-  password: z.string().min(8, 'Password must be at least 8 characters').max(72),
-  role: z.enum(['student', 'librarian', 'admin']).optional(),
-  inviteCode: z.string().optional(),
-});
+const registerSchema = z.union([
+  z.object({
+    name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80),
+    rollNo: z.string().trim().min(2, 'Roll number is required').max(30),
+    className: z.string().trim().min(1, 'Class is required').max(40),
+    password: z.string().min(8, 'Password must be at least 8 characters').max(72),
+  }),
+  z.object({
+    name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80),
+    email: z.string().trim().email('Enter a valid email'),
+    password: z.string().min(8, 'Password must be at least 8 characters').max(72),
+    inviteCode: z.string().min(1, 'The librarian invite code is required'),
+  }),
+]);
 
-const loginSchema = z.object({
-  email: z.string().trim().email('Enter a valid email'),
-  password: z.string().min(1, 'Password is required'),
-});
+const loginSchema = z.union([
+  z.object({
+    rollNo: z.string().trim().min(2, 'Roll number is required').max(30),
+    className: z.string().trim().min(1, 'Class is required').max(40),
+    password: z.string().min(1, 'Password is required'),
+  }),
+  z.object({
+    email: z.string().trim().email('Enter a valid email'),
+    password: z.string().min(1, 'Password is required'),
+  }),
+]);
 
 const floorSchema = z.object({
   name: z.string().trim().min(2, 'Floor name is required').max(60),
@@ -177,6 +191,15 @@ const settingsSchema = z.object({
 
 const suspendSchema = z.object({ hours: z.coerce.number().int().min(1).max(720).default(24) });
 
+const announcementSchema = z.object({
+  title: z.string().trim().min(3, 'Give the update a title').max(120),
+  body: z.string().trim().min(3, 'Write the update body').max(2000),
+  pinned: z.coerce.boolean().optional(),
+  expiresAt: isoDate.nullable().optional(),
+});
+
+const announcementUpdateSchema = announcementSchema.partial();
+
 const accessRequestSchema = z.object({
   zoneId: objectId,
   reason: z.string().trim().max(300).optional(),
@@ -206,4 +229,6 @@ module.exports = {
   suspendSchema,
   accessRequestSchema,
   accessDecisionSchema,
+  announcementSchema,
+  announcementUpdateSchema,
 };

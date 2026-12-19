@@ -17,6 +17,7 @@ import MapEditorPage from './pages/admin/MapEditorPage';
 import Zones from './pages/admin/Zones';
 import AdminBookings from './pages/admin/AdminBookings';
 import Approvals from './pages/admin/Approvals';
+import Updates from './pages/admin/Updates';
 import Members from './pages/admin/Members';
 import Reports from './pages/admin/Reports';
 import Settings from './pages/admin/Settings';
@@ -43,6 +44,7 @@ export default function App() {
                   <Route path="admin/zones" element={<Zones />} />
                   <Route path="admin/bookings" element={<AdminBookings />} />
                   <Route path="admin/approvals" element={<Approvals />} />
+                  <Route path="admin/updates" element={<Updates />} />
                   <Route path="admin/members" element={<Members />} />
                   <Route path="admin/reports" element={<Reports />} />
                   <Route path="admin/settings" element={<Settings />} />

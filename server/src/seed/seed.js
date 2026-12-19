@@ -8,22 +8,27 @@ const Booking = require('../models/Booking');
 const BookingSlot = require('../models/BookingSlot');
 const User = require('../models/User');
 const AuditLog = require('../models/AuditLog');
+const Announcement = require('../models/Announcement');
 const { bucketsFor, floorToBucket } = require('../utils/time');
 
 const DEMO_USERS = [
   {
     name: 'Aarav Sharma',
     email: 'student@seatsync.dev',
+    rollNo: 'CS21B001',
+    className: 'B.Tech CSE 3A',
     password: 'Student@123',
     role: 'student',
-    memberId: 'SS-1001',
+    memberId: 'CS21B001',
   },
   {
     name: 'Diya Nair',
     email: 'student2@seatsync.dev',
+    rollNo: 'CS21B002',
+    className: 'B.Tech CSE 3A',
     password: 'Student@123',
     role: 'student',
-    memberId: 'SS-1002',
+    memberId: 'CS21B002',
   },
   {
     name: 'Meera Iyer',
@@ -191,6 +196,8 @@ async function seedDatabase({ force = false } = {}) {
       User.create({
         name: demo.name,
         email: demo.email,
+        rollNo: demo.rollNo || null,
+        className: demo.className || null,
         passwordHash: await bcrypt.hash(demo.password, 10),
         role: demo.role,
         libraryId: library._id,
@@ -285,6 +292,23 @@ async function seedDatabase({ force = false } = {}) {
       status: 'booked',
     });
   }
+
+  Announcement.create({
+    title: 'Library timings extended during exams',
+    body: 'The reading hall and silent zone stay open until 11:00 PM from Monday. Carry your ID card; entry after 9:00 PM is through the east gate.',
+    pinned: true,
+    expiresAt: null,
+    authorId: users[2]._id,
+    authorName: users[2].name,
+  });
+  Announcement.create({
+    title: 'New computer lab seats added',
+    body: 'Ten seats in the Computer Lab are now bookable. Maximum session length in that zone is two hours.',
+    pinned: false,
+    expiresAt: null,
+    authorId: users[2]._id,
+    authorName: users[2].name,
+  });
 
   AuditLog.record({
     actorId: users[3]._id,

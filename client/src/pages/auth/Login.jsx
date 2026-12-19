@@ -14,14 +14,22 @@ export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
   const [mode, setMode] = useState('member');
-  const [form, setForm] = useState({ email: '', password: '' });
+  const [form, setForm] = useState({ rollNo: '', className: '', email: '', password: '' });
   const [error, setError] = useState(null);
 
   const submit = async (event) => {
     event.preventDefault();
     setError(null);
     try {
-      const user = await login(form.email, form.password);
+      const credentials =
+        mode === 'staff'
+          ? { email: form.email.trim(), password: form.password }
+          : {
+              rollNo: form.rollNo.trim(),
+              className: form.className.trim(),
+              password: form.password,
+            };
+      const user = await login(credentials);
       toast.success(`Welcome back, ${user.name.split(' ')[0]}`);
       const target =
         location.state?.from || (['librarian', 'admin'].includes(user.role) ? '/admin' : '/');
@@ -97,21 +105,47 @@ export default function Login() {
         </div>
 
         <form onSubmit={submit} className="mt-5 space-y-4">
-          <div>
-            <label className="label" htmlFor="email">
-              {mode === 'staff' ? 'Staff email' : 'Email'}
-            </label>
-            <input
-              id="email"
-              type="email"
-              className="input"
-              autoComplete="email"
-              required
-              value={form.email}
-              onChange={(event) => setForm({ ...form, email: event.target.value })}
-              placeholder="you@library.dev"
-            />
-          </div>
+          {mode === 'staff' ? (
+            <div>
+              <label className="label" htmlFor="email">Staff email</label>
+              <input
+                id="email"
+                type="email"
+                className="input"
+                autoComplete="email"
+                required
+                value={form.email}
+                onChange={(event) => setForm({ ...form, email: event.target.value })}
+                placeholder="librarian@college.edu"
+              />
+            </div>
+          ) : (
+            <>
+              <div>
+                <label className="label" htmlFor="rollNo">Roll number</label>
+                <input
+                  id="rollNo"
+                  className="input uppercase"
+                  required
+                  autoCapitalize="characters"
+                  value={form.rollNo}
+                  onChange={(event) => setForm({ ...form, rollNo: event.target.value })}
+                  placeholder="CS21B001"
+                />
+              </div>
+              <div>
+                <label className="label" htmlFor="className">Class</label>
+                <input
+                  id="className"
+                  className="input"
+                  required
+                  value={form.className}
+                  onChange={(event) => setForm({ ...form, className: event.target.value })}
+                  placeholder="B.Tech CSE 3A"
+                />
+              </div>
+            </>
+          )}
           <div>
             <label className="label" htmlFor="password">
               Password

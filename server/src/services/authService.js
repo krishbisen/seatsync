@@ -8,8 +8,8 @@ const ApiError = require('../utils/ApiError');
 
 const SALT_ROUNDS = 10;
 const JWT_ISSUER = 'seatsync';
-// Compared against when the email is unknown so login latency does not reveal
-// whether an account exists.
+// Compared against when the account is unknown so login latency does not reveal
+// whether the account exists.
 const DUMMY_HASH = bcrypt.hashSync('seatsync-timing-placeholder', SALT_ROUNDS);
 
 function safeEqual(a, b) {
@@ -43,22 +43,44 @@ function nextMemberId() {
   return `SS-${highest + 1}`;
 }
 
-async function register({ name, email, password, role = 'student', inviteCode }) {
-  const normalisedEmail = String(email).trim().toLowerCase();
-  if (User.findByEmail(normalisedEmail)) {
-    throw new ApiError(409, 'Registration could not be completed with those details', 'VALIDATION_ERROR');
+async function registerStudent({ name, rollNo, className, password }) {
+  const normalisedRoll = String(rollNo).trim().toUpperCase();
+  const normalisedClass = String(className).trim();
+
+  if (User.findByRollNo(normalisedRoll, normalisedClass)) {
+    throw new ApiError(409, 'This roll number is already registered in that class', 'VALIDATION_ERROR');
   }
 
-  let finalRole = 'student';
-  if (role === 'librarian' || role === 'admin') {
-    if (!safeEqual(inviteCode, env.librarianInviteCode)) {
-      throw new ApiError(
-        403,
-        'A valid librarian invite code is required to create a staff account',
-        'FORBIDDEN'
-      );
-    }
-    finalRole = 'librarian';
+  const library = Library.primary();
+  const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
+  const user = User.create({
+    name: String(name).trim(),
+    role: 'student',
+    rollNo: normalisedRoll,
+    className: normalisedClass,
+    email: null,
+    passwordHash,
+    libraryId: library?._id || null,
+    memberId: normalisedRoll,
+    strikes: [],
+    suspendedUntil: null,
+    isApproved: true,
+  });
+
+  return { user: User.publicView(user), token: signToken(user) };
+}
+
+async function registerStaff({ name, email, password, inviteCode }) {
+  const normalisedEmail = String(email).trim().toLowerCase();
+  if (!safeEqual(inviteCode, env.librarianInviteCode)) {
+    throw new ApiError(
+      403,
+      'A valid librarian invite code is required to create a staff account',
+      'FORBIDDEN'
+    );
+  }
+  if (User.findByEmail(normalisedEmail)) {
+    throw new ApiError(409, 'Registration could not be completed with those details', 'VALIDATION_ERROR');
   }
 
   const library = Library.primary();
@@ -66,24 +88,27 @@ async function register({ name, email, password, role = 'student', inviteCode })
   const user = User.create({
     name: String(name).trim(),
     email: normalisedEmail,
+    role: 'librarian',
     passwordHash,
-    role: finalRole,
     libraryId: library?._id || null,
     memberId: nextMemberId(),
     strikes: [],
     suspendedUntil: null,
-    // The invite code is the gate for staff, so every accepted account is active.
     isApproved: true,
   });
 
   return { user: User.publicView(user), token: signToken(user) };
 }
 
-async function login({ email, password }) {
-  const user = User.findByEmail(email);
+async function login({ email, rollNo, className, password }) {
+  const user =
+    email != null
+      ? User.findByEmail(email)
+      : User.findByRollNo(String(rollNo || '').trim(), String(className || '').trim());
+
   const matches = await bcrypt.compare(password, user ? user.passwordHash : DUMMY_HASH);
   if (!user || !matches) {
-    throw new ApiError(401, 'Invalid email or password', 'UNAUTHENTICATED');
+    throw new ApiError(401, 'Invalid credentials', 'UNAUTHENTICATED');
   }
   if (user.isApproved === false) {
     throw new ApiError(403, 'Your account is waiting for librarian approval', 'FORBIDDEN');
@@ -92,4 +117,4 @@ async function login({ email, password }) {
   return { user: User.publicView(user), token: signToken(user) };
 }
 
-module.exports = { register, login, signToken, verifyToken };
+module.exports = { registerStudent, registerStaff, login, signToken, verifyToken };

@@ -75,6 +75,13 @@ export const api = {
     decide: (id, status, note) =>
       unwrap(http.patch(`/admin/access-requests/${id}`, { status, note })),
   },
+  announcements: {
+    list: () => unwrap(http.get('/announcements')),
+    adminList: () => unwrap(http.get('/admin/announcements')),
+    create: (payload) => unwrap(http.post('/admin/announcements', payload)),
+    update: (id, payload) => unwrap(http.put(`/admin/announcements/${id}`, payload)),
+    remove: (id) => unwrap(http.delete(`/admin/announcements/${id}`)),
+  },
   admin: {
     stats: () => unwrap(http.get('/admin/stats')),
     reports: () => unwrap(http.get('/admin/reports')),

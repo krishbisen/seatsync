@@ -5,7 +5,9 @@ const strikeService = require('../services/strikeService');
 const User = require('../models/User');
 
 const register = asyncHandler(async (req, res) => {
-  const result = await authService.register(req.body);
+  const result = req.body.rollNo
+    ? await authService.registerStudent(req.body)
+    : await authService.registerStaff(req.body);
   return sendOk(res, result, 201);
 });
 

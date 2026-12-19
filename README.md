@@ -21,12 +21,15 @@ These are for **local development seeding only** and are never shown inside the 
 screen has separate **Member** and **Librarian** tabs and no demo shortcuts. In production, seeding
 is disabled unless `SEED_DEMO=true`.
 
-| Role | Email | Password |
+| Role | Sign in with | Password |
 | --- | --- | --- |
-| Student | `student@seatsync.dev` | `Student@123` |
-| Student 2 | `student2@seatsync.dev` | `Student@123` |
+| Student | `CS21B001` · class `B.Tech CSE 3A` | `Student@123` |
+| Student 2 | `CS21B002` · class `B.Tech CSE 3A` | `Student@123` |
 | Librarian | `librarian@seatsync.dev` | `Librarian@123` |
 | Admin | `admin@seatsync.dev` | `Admin@123` |
+
+Students sign in with **roll number + class**; staff sign in with **email**. The login screen has
+separate Member / Librarian tabs.
 
 Librarian self-registration requires the invite code from `LIBRARIAN_INVITE_CODE`
 (default `SEATSYNC-LIB`).
@@ -48,6 +51,7 @@ Librarian self-registration requires the invite code from `LIBRARIAN_INVITE_CODE
 | Fair use | No-show detection after the grace period, strike decay by age, automatic suspension at the strike limit, late-cancel strikes, active-booking caps, advance-booking window |
 | Security | Helmet headers, rate limits on auth and booking writes, timing-safe invite check, JWT algorithm/issuer pinning, production secret guards, no demo seeding in production |
 | Approvals | Members request access to approval-gated zones; staff approve or reject from an Approvals page |
+| College updates | Librarians/staff publish daily notices; students see them on the dashboard, pinned first |
 | Android | Capacitor project + GitHub Actions workflow that builds a debug `.apk` and uploads it as an artifact |
 | Timezone | All open-hours, same-day and daily-cap logic runs in the library's IANA timezone (default `Asia/Kolkata`) |
 | Auto-release | Background sweep completes expired bookings, no-shows un-checked-in bookings and frees buckets, lifts expired suspensions |
@@ -270,6 +274,7 @@ Pagination endpoints also return `meta`. Full reference: [docs/api.md](docs/api.
 | Bookings | `POST /bookings`, `GET /bookings/mine`, `GET /bookings/:id`, `POST /bookings/:id/cancel`, `POST /bookings/:id/check-in`, `PATCH /bookings/:id/extend` |
 | Admin | `GET /admin/stats`, `GET /admin/reports`, `GET /admin/bookings`, `POST /admin/bookings/:id/cancel`, `GET /admin/members`, `POST /admin/members/:id/suspend`, `POST /admin/members/:id/unsuspend`, `GET /admin/audit-logs`, `GET /admin/access-requests`, `PATCH /admin/access-requests/:id` |
 | Access requests | `POST /access-requests`, `GET /access-requests/mine` |
+| Announcements | `GET /announcements`, `GET/POST/PUT/DELETE /admin/announcements` |
 
 Error codes: `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`,
 `409 BOOKING_CONFLICT`, `429 RATE_LIMITED`.

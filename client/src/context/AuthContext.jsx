@@ -28,10 +28,10 @@ export function AuthProvider({ children }) {
   }, []);
 
   const login = useCallback(
-    async (email, password) => {
+    async (credentials) => {
       setBusy(true);
       try {
-        const result = await api.auth.login({ email, password });
+        const result = await api.auth.login(credentials);
         persist(result);
         return result.user;
       } finally {

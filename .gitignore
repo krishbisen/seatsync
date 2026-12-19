@@ -39,5 +39,5 @@ Thumbs.db
 !.vscode/extensions.json
 *.swp
 
-# misc
-.eslintcache
+# editor artefacts
+docs/screenshots/video/

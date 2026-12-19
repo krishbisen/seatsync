@@ -13,6 +13,7 @@ export default function Home() {
   const toast = useToast();
   const { bookings, loading, refresh } = useBookings();
   const [freeNow, setFreeNow] = useState(null);
+  const [updates, setUpdates] = useState([]);
 
   const window = useMemo(() => {
     const start = roundUpToQuarter(new Date());
@@ -43,6 +44,17 @@ export default function Home() {
       active = false;
     };
   }, [window]);
+
+  useEffect(() => {
+    let active = true;
+    api.announcements
+      .list()
+      .then((rows) => active && setUpdates(rows))
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const active = bookings.filter((b) => ['booked', 'checked_in'].includes(b.status));
   const upcoming = active
@@ -169,26 +181,39 @@ export default function Home() {
         </div>
 
         <aside className="card card-pad">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
-            How SeatSync works
-          </h2>
-          <ol className="mt-4 space-y-4 text-sm">
-            {[
-              ['1', 'Pick a slot', 'Choose a floor, date and a 15-minute aligned window.'],
-              ['2', 'Book a free seat', 'Green seats are free for that window; your holds show violet.'],
-              ['3', 'Check in', 'Check in within the grace period or the seat is released with a strike.'],
-            ].map(([step, title, body]) => (
-              <li key={step} className="flex gap-3">
-                <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-white/5 text-xs font-bold text-sky-300">
-                  {step}
-                </span>
-                <div>
-                  <p className="font-medium text-white">{title}</p>
-                  <p className="mt-0.5 text-xs leading-relaxed text-slate-500">{body}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
+              College updates
+            </h2>
+            <span className="chip border-white/10 bg-white/5 text-[10px] text-slate-400">
+              by library staff
+            </span>
+          </div>
+
+          {updates.length === 0 ? (
+            <p className="mt-4 text-sm text-slate-500">
+              No updates yet. Librarians post daily notices here.
+            </p>
+          ) : (
+            <ul className="mt-4 space-y-4">
+              {updates.slice(0, 4).map((update) => (
+                <li key={update._id} className="border-l-2 border-sky-400/40 pl-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="font-medium text-white">{update.title}</p>
+                    {update.pinned && (
+                      <span className="chip border-amber-400/30 bg-amber-500/10 text-[10px] text-amber-300">
+                        pinned
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-400">{update.body}</p>
+                  <p className="mt-1 text-[11px] text-slate-600">
+                    {update.authorName} · {formatDate(update.createdAt)}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
         </aside>
       </section>
     </div>

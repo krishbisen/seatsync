@@ -26,25 +26,42 @@ Error codes: `VALIDATION_ERROR` (400), `UNAUTHENTICATED` (401), `FORBIDDEN` (403
 
 ### `POST /auth/register`
 
+Students:
+
 ```json
 {
   "name": "Aarav Sharma",
-  "email": "aarav@example.com",
-  "password": "Password@123",
-  "role": "student",
-  "inviteCode": "SEATSYNC-LIB"
+  "rollNo": "CS21B001",
+  "className": "B.Tech CSE 3A",
+  "password": "Password@123"
 }
 ```
 
-`role` defaults to `student`. `librarian` requires `inviteCode` to match `LIBRARIAN_INVITE_CODE`
-(403 otherwise). `admin` is downgraded to `librarian` by this endpoint.
+Staff (invite code required, 403 otherwise):
+
+```json
+{
+  "name": "Meera Iyer",
+  "email": "meera@college.edu",
+  "password": "Password@123",
+  "inviteCode": "SEATSYNC-LIB"
+}
+```
 
 **201** → `{ user, token }`
 
 ### `POST /auth/login`
 
+Students (roll number + class):
+
 ```json
-{ "email": "student@seatsync.dev", "password": "Student@123" }
+{ "rollNo": "CS21B001", "className": "B.Tech CSE 3A", "password": "Student@123" }
+```
+
+Staff (email):
+
+```json
+{ "email": "librarian@seatsync.dev", "password": "Librarian@123" }
 ```
 
 **200** → `{ user, token }` · **401** invalid credentials
@@ -281,6 +298,18 @@ Approval immediately unlocks booking in that zone for the member.
 - `maxActiveBookings` (default 3) caps concurrent active bookings per member.
 - Cancelling a `booked` reservation inside `lateCancelMins` (default 30) records a `late_cancel`
   strike; staff cancellations do not.
+
+---
+
+## Announcements (college updates)
+
+| Method | Path | Role | Notes |
+| --- | --- | --- | --- |
+| GET | `/announcements` | auth | active updates, pinned first |
+| GET | `/admin/announcements` | staff | all updates |
+| POST | `/admin/announcements` | staff | `{ title, body, pinned?, expiresAt? }` |
+| PUT | `/admin/announcements/:id` | staff | partial |
+| DELETE | `/admin/announcements/:id` | staff | |
 
 ---
 

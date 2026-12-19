@@ -29,6 +29,26 @@ describe('auth API', () => {
     expect(res.body.success).toBe(false);
   });
 
+  test('students can sign in with roll number and class', async () => {
+    const res = await request(app).post('/api/auth/login').send({
+      rollNo: 'CS21B001',
+      className: 'B.Tech CSE 3A',
+      password: 'Student@123',
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.data.user.rollNo).toBe('CS21B001');
+    expect(res.body.data.user.passwordHash).toBeUndefined();
+  });
+
+  test('rejects a wrong class for a roll number', async () => {
+    const res = await request(app).post('/api/auth/login').send({
+      rollNo: 'CS21B001',
+      className: 'B.Tech CSE 4B',
+      password: 'Student@123',
+    });
+    expect(res.status).toBe(401);
+  });
+
   test('returns the current user for a valid token', async () => {
     const res = await request(app).get('/api/auth/me').set(auth(studentToken));
     expect(res.status).toBe(200);
