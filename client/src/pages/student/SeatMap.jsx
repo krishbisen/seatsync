@@ -7,14 +7,17 @@ import { useSeats } from '../../hooks/useSeats';
 import { useToast } from '../../context/ToastContext';
 import {
   SEAT_STATUS_META,
+  addMinutesToTime,
   buildTimeOptions,
   defaultBookingWindow,
   formatTime,
+  formatFullDate,
   localDateTime,
-  minutesBetweenTimes,
+  toLocalDateInput,
 } from '../../utils/datetime';
 
 const FEATURES = ['power', 'window', 'quiet', 'monitor', 'ergonomic'];
+const DURATIONS = [30, 60, 90, 120, 180, 240];
 
 export default function SeatMap() {
   const toast = useToast();
@@ -26,17 +29,24 @@ export default function SeatMap() {
   const [featureFilter, setFeatureFilter] = useState('all');
   const [date, setDate] = useState(initial.date);
   const [startTime, setStartTime] = useState(initial.startTime);
-  const [endTime, setEndTime] = useState(initial.endTime);
+  const [mode, setMode] = useState('duration');
+  const [duration, setDuration] = useState(60);
+  const [customEnd, setCustomEnd] = useState(initial.endTime);
+  const [approvals, setApprovals] = useState([]);
+  const [requesting, setRequesting] = useState(false);
   const [selectedSeat, setSelectedSeat] = useState(null);
 
   useEffect(() => {
     let active = true;
-    Promise.all([api.floors.list(), api.library.get()])
-      .then(([floorData, libraryData]) => {
+    Promise.all([api.floors.list(), api.library.get(), api.access.mine()])
+      .then(([floorData, libraryData, myRequests]) => {
         if (!active) return;
-        setFloors(floorData);
+        const usable = floorData.filter((item) => item.seatCount > 0);
+        const list = usable.length ? usable : floorData;
+        setFloors(list);
         setLibrary(libraryData);
-        if (floorData[0]) setFloorId(floorData[0]._id);
+        if (list[0]) setFloorId(list[0]._id);
+        setApprovals(myRequests);
       })
       .catch((err) => toast.error(err.message));
     return () => {
@@ -47,23 +57,44 @@ export default function SeatMap() {
 
   const floor = floors.find((item) => item._id === floorId);
   const zones = floor?.zones || [];
+  const openTime = library?.openHours?.open || '07:00';
+  const closeTime = library?.openHours?.close || '23:00';
+  const timeOptions = buildTimeOptions(openTime, closeTime);
 
-  const window = useMemo(() => {
-    if (!date || !startTime || !endTime) return null;
-    const start = localDateTime(date, startTime);
-    const end = localDateTime(date, endTime);
-    if (end <= start) return null;
-    return { start: start.toISOString(), end: end.toISOString() };
-  }, [date, startTime, endTime]);
+  const startDate = date && startTime ? localDateTime(date, startTime) : null;
+  const endDate = startDate
+    ? mode === 'duration'
+      ? new Date(startDate.getTime() + Number(duration) * 60000)
+      : customEnd
+        ? localDateTime(date, customEnd)
+        : null
+    : null;
+  const closeAt = date ? localDateTime(date, closeTime) : null;
+
+  const durationOptions = DURATIONS.filter(
+    (mins) => startDate && closeAt && startDate.getTime() + mins * 60000 <= closeAt.getTime()
+  );
+
+  const windowIssue = useMemo(() => {
+    if (!startDate || !endDate) return 'Pick a start time';
+    if (endDate <= startDate) return 'End time must be after the start time';
+    if (startDate.toDateString() !== endDate.toDateString()) {
+      return 'Bookings must end before midnight';
+    }
+    if (startDate.getTime() < Date.now() - 5 * 60000) return 'Pick a start time in the future';
+    return null;
+  }, [startDate, endDate]);
+
+  const window = windowIssue
+    ? null
+    : { start: startDate.toISOString(), end: endDate.toISOString() };
+  const minutes = window ? Math.round((endDate.getTime() - startDate.getTime()) / 60000) : 0;
 
   const { seats, loading, error, refresh } = useSeats({
     floorId,
     startIso: window?.start,
     endIso: window?.end,
   });
-
-  const timeOptions = buildTimeOptions(library?.openHours?.open, library?.openHours?.close);
-  const minutes = minutesBetweenTimes(startTime, endTime);
 
   const visibleSeats = seats
     .filter((seat) => zoneId === 'all' || seat.zoneId === zoneId)
@@ -85,6 +116,71 @@ export default function SeatMap() {
   const onBooked = () => {
     setSelectedSeat(null);
     refresh();
+  };
+
+  const approvalFor = (zone) =>
+    zone
+      ? approvals
+          .filter((request) => request.zoneId === zone._id)
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
+      : null;
+
+  const requestAccess = async (zone) => {
+    setRequesting(true);
+    try {
+      await api.access.request({ zoneId: zone._id });
+      toast.success(`Access requested for ${zone.name}`);
+      setApprovals(await api.access.mine());
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setRequesting(false);
+    }
+  };
+
+  const handleSelect = (seat) => {
+    const zone = zones.find((item) => item._id === seat.zoneId);
+    if (zone?.rules?.requiresApproval) {
+      const request = approvalFor(zone);
+      if (request?.status !== 'approved') {
+        toast.info(
+          request?.status === 'pending'
+            ? 'Your access request is still waiting for review'
+            : `${zone.name} needs approval — request access first`
+        );
+        return;
+      }
+    }
+    setSelectedSeat(seat);
+  };
+
+  const renderApproval = (zone) => {
+    if (!zone.rules?.requiresApproval) return null;
+    const request = approvalFor(zone);
+    if (request?.status === 'approved') {
+      return (
+        <span className="chip border-emerald-400/30 bg-emerald-500/10 text-[10px] text-emerald-300">
+          approved
+        </span>
+      );
+    }
+    if (request?.status === 'pending') {
+      return (
+        <span className="chip border-amber-400/30 bg-amber-500/10 text-[10px] text-amber-300">
+          pending
+        </span>
+      );
+    }
+    return (
+      <button
+        type="button"
+        onClick={() => requestAccess(zone)}
+        disabled={requesting}
+        className="chip border-sky-400/30 bg-sky-500/10 text-[10px] text-sky-300 hover:bg-sky-500/20"
+      >
+        {request?.status === 'rejected' ? 'Request again' : 'Request access'}
+      </button>
+    );
   };
 
   return (
@@ -110,11 +206,12 @@ export default function SeatMap() {
               type="date"
               className="input"
               value={date}
+              min={toLocalDateInput()}
               onChange={(event) => setDate(event.target.value)}
             />
           </div>
           <div>
-            <label className="label" htmlFor="start">Start</label>
+            <label className="label" htmlFor="start">Start time</label>
             <select
               id="start"
               className="input"
@@ -125,20 +222,60 @@ export default function SeatMap() {
                 <option key={time} value={time}>{time}</option>
               ))}
             </select>
+            <p className="mt-1 text-[11px] text-slate-500">Library hours {openTime}–{closeTime}</p>
           </div>
-          <div>
-            <label className="label" htmlFor="end">End</label>
-            <select
-              id="end"
-              className="input"
-              value={endTime}
-              onChange={(event) => setEndTime(event.target.value)}
-            >
-              {timeOptions.map((time) => (
-                <option key={time} value={time}>{time}</option>
+          <div className="sm:col-span-2">
+            <span className="label">Duration</span>
+            <div className="flex flex-wrap gap-2">
+              {durationOptions.map((mins) => (
+                <button
+                  key={mins}
+                  type="button"
+                  onClick={() => {
+                    setMode('duration');
+                    setDuration(mins);
+                  }}
+                  className={`chip ${
+                    mode === 'duration' && Number(duration) === mins
+                      ? 'border-sky-400/60 bg-sky-500/15 text-sky-200'
+                      : 'border-white/10 bg-white/5 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {mins < 60 ? `${mins}m` : `${mins / 60}h`}
+                </button>
               ))}
-            </select>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('custom');
+                  const plus = addMinutesToTime(startTime, 60);
+                  setCustomEnd(plus <= closeTime ? plus : closeTime);
+                }}
+                className={`chip ${
+                  mode === 'custom'
+                    ? 'border-sky-400/60 bg-sky-500/15 text-sky-200'
+                    : 'border-white/10 bg-white/5 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Custom end
+              </button>
+            </div>
+            {mode === 'custom' && (
+              <select
+                className="input mt-2"
+                value={customEnd}
+                onChange={(event) => setCustomEnd(event.target.value)}
+                aria-label="Custom end time"
+              >
+                {timeOptions.map((time) => (
+                  <option key={time} value={time}>{time}</option>
+                ))}
+              </select>
+            )}
           </div>
+        </div>
+
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <div>
             <label className="label" htmlFor="feature">Feature</label>
             <select
@@ -153,11 +290,24 @@ export default function SeatMap() {
               ))}
             </select>
           </div>
+          <div className="flex items-end">
+            <p className="text-sm text-slate-400">
+              {window ? (
+                <>
+                  <span className="font-semibold text-white">{formatFullDate(window.start)}</span>
+                  {' · '}
+                  {formatTime(window.start)}–{formatTime(window.end)} ({minutes} min)
+                </>
+              ) : (
+                'Choose a valid window to see availability'
+              )}
+            </p>
+          </div>
         </div>
 
-        {!window && (
+        {windowIssue && (
           <p className="mt-3 rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-300">
-            End time must be after the start time.
+            {windowIssue}
           </p>
         )}
         {error && (
@@ -245,7 +395,7 @@ export default function SeatMap() {
               cols={floor?.gridCols || 10}
               layout={floor?.layout}
               selectedId={selectedSeat?._id}
-              onSelect={setSelectedSeat}
+              onSelect={handleSelect}
             />
           )}
         </div>
@@ -282,11 +432,7 @@ export default function SeatMap() {
                         style={{ backgroundColor: zone.color }}
                       />
                       <span className="font-medium text-white">{zone.name}</span>
-                      {zone.rules?.requiresApproval && (
-                        <span className="chip border-amber-400/30 bg-amber-500/10 text-[10px] text-amber-300">
-                          approval
-                        </span>
-                      )}
+                      {renderApproval(zone)}
                     </div>
                     <p className="mt-1 text-xs text-slate-500">
                       {zone.rules?.minDurationMins}–{zone.rules?.maxDurationMins} min ·{' '}
@@ -311,6 +457,7 @@ export default function SeatMap() {
           seat={selectedSeat}
           startIso={window.start}
           endIso={window.end}
+          graceMinutes={zones.find((zone) => zone._id === selectedSeat.zoneId)?.rules?.graceMinutes ?? 15}
           onClose={() => setSelectedSeat(null)}
           onBooked={onBooked}
         />

@@ -111,7 +111,7 @@ export default function Dashboard() {
                   tick={{ fontSize: 11, fill: '#64748b' }}
                   tickFormatter={(value) => value.slice(5)}
                 />
-                <YAxis tick={{ fontSize: 11, fill: '#64748b' }} unit="%" />
+                <YAxis tick={{ fontSize: 11, fill: '#64748b' }} unit="%" domain={[0, 100]} />
                 <Tooltip
                   contentStyle={{ background: '#0b1222', border: '1px solid #1e293b', borderRadius: 12 }}
                   labelStyle={{ color: '#e2e8f0' }}

@@ -23,6 +23,15 @@ export function formatDateTime(iso) {
   return `${formatDate(iso)} · ${formatTime(iso)}`;
 }
 
+export function formatFullDate(iso) {
+  if (!iso) return '—';
+  return new Date(iso).toLocaleDateString(undefined, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  });
+}
+
 export function formatTimeRange(start, end) {
   return `${formatTime(start)} – ${formatTime(end)}`;
 }

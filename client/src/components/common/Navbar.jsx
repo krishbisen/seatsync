@@ -14,6 +14,7 @@ const staffLinks = [
   { to: '/admin/map-editor', label: 'Map editor' },
   { to: '/admin/zones', label: 'Zones' },
   { to: '/admin/bookings', label: 'Bookings' },
+  { to: '/admin/approvals', label: 'Approvals' },
   { to: '/admin/members', label: 'Members' },
   { to: '/admin/reports', label: 'Reports' },
   { to: '/admin/settings', label: 'Settings' },

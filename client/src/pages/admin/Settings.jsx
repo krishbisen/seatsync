@@ -32,6 +32,7 @@ export default function Settings() {
       const updated = await api.library.update({
         name: library.name,
         address: library.address,
+        timezone: library.timezone,
         openHours: library.openHours,
         settings,
       });
@@ -101,6 +102,19 @@ export default function Settings() {
                 }
               />
             </div>
+            <div>
+              <label className="label" htmlFor="lib-timezone">Timezone (IANA)</label>
+              <input
+                id="lib-timezone"
+                className="input"
+                value={library.timezone || 'Asia/Kolkata'}
+                onChange={(event) => update({ timezone: event.target.value })}
+                placeholder="Asia/Kolkata"
+              />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Opening hours and “today” are evaluated in this timezone.
+              </p>
+            </div>
           </div>
         </section>
 
@@ -117,6 +131,9 @@ export default function Settings() {
               ['strikeLimit', 'Strikes before suspension', 1, 10],
               ['suspensionHours', 'Suspension length (hours)', 1, 720],
               ['strikeWindowDays', 'Strike window (days)', 1, 365],
+              ['maxAdvanceDays', 'Advance booking window (days)', 1, 365],
+              ['maxActiveBookings', 'Max active bookings per member', 1, 20],
+              ['lateCancelMins', 'Late-cancel strike window (mins)', 0, 240],
             ].map(([key, label, min, max]) => (
               <div key={key}>
                 <label className="label" htmlFor={`setting-${key}`}>{label}</label>

@@ -6,7 +6,7 @@ import { useToast } from '../../context/ToastContext';
 import { useBookings } from '../../hooks/useBookings';
 import StatCard from '../../components/common/StatCard';
 import MyBookingCard from '../../components/booking/MyBookingCard';
-import { formatDate, formatTime, roundUpToQuarter } from '../../utils/datetime';
+import { formatDate, formatTime, durationLabel, roundUpToQuarter } from '../../utils/datetime';
 
 export default function Home() {
   const { user } = useAuth();
@@ -49,6 +49,15 @@ export default function Home() {
     .filter((b) => new Date(b.end) > new Date())
     .sort((a, b) => a.start.localeCompare(b.start));
   const next = upcoming[0];
+  const todayKey = new Date().toDateString();
+  const todays = bookings
+    .filter(
+      (booking) =>
+        new Date(booking.start).toDateString() === todayKey &&
+        ['booked', 'checked_in', 'completed'].includes(booking.status)
+    )
+    .sort((a, b) => a.start.localeCompare(b.start));
+  const todayMinutes = todays.reduce((sum, booking) => sum + (booking.durationMins || 0), 0);
 
   const quickCheckIn = async (booking) => {
     try {
@@ -105,6 +114,38 @@ export default function Home() {
           hint={next ? `${next.seatLabel} · ${formatDate(next.start)}` : 'Nothing scheduled'}
           accent="text-violet-300"
         />
+      </section>
+
+      <section className="card card-pad">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
+            Your day
+          </h2>
+          <span className="chip border-white/10 bg-white/5 text-slate-300">
+            {durationLabel(todayMinutes)} booked today
+          </span>
+        </div>
+        {todays.length === 0 ? (
+          <p className="mt-3 text-sm text-slate-400">
+            No sessions today. Pick a free seat on the map to plan your day.
+          </p>
+        ) : (
+          <ul className="mt-3 divide-y divide-white/5">
+            {todays.map((booking) => (
+              <li key={booking._id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                <div>
+                  <p className="font-medium text-white">
+                    {booking.seatLabel} · {booking.zoneName}
+                  </p>
+                  <p className="text-xs text-slate-500">{formatDate(booking.start)}</p>
+                </div>
+                <span className="text-slate-300">
+                  {formatTime(booking.start)}–{formatTime(booking.end)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       <section className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">

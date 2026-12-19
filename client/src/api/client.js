@@ -63,6 +63,13 @@ export const api = {
     checkIn: (id) => unwrap(http.post(`/bookings/${id}/check-in`)),
     extend: (id, end, tzOffset) => unwrap(http.patch(`/bookings/${id}/extend`, { end, tzOffset })),
   },
+  access: {
+    mine: () => unwrap(http.get('/access-requests/mine')),
+    request: (payload) => unwrap(http.post('/access-requests', payload)),
+    adminList: (status) => unwrap(http.get('/admin/access-requests', { params: { status } })),
+    decide: (id, status, note) =>
+      unwrap(http.patch(`/admin/access-requests/${id}`, { status, note })),
+  },
   admin: {
     stats: () => unwrap(http.get('/admin/stats')),
     reports: () => unwrap(http.get('/admin/reports')),

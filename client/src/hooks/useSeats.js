@@ -12,7 +12,13 @@ export function useSeats({ floorId, startIso, endIso }) {
   const requestId = useRef(0);
 
   const load = useCallback(async () => {
-    if (!floorId || !startIso || !endIso) return;
+    if (!floorId || !startIso || !endIso) {
+      // Never show a previous window's availability while the form is invalid.
+      setSeats([]);
+      setLoading(false);
+      setError(null);
+      return;
+    }
     const current = requestId.current + 1;
     requestId.current = current;
     setLoading(true);

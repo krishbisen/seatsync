@@ -1,12 +1,18 @@
 import { useState } from 'react';
 import { api } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
-import { formatTime, durationLabel, SEAT_STATUS_META, TIMEZONE_OFFSET } from '../../utils/datetime';
+import {
+  formatTime,
+  formatFullDate,
+  durationLabel,
+  TIMEZONE_OFFSET,
+} from '../../utils/datetime';
 
-export default function BookingModal({ seat, startIso, endIso, onClose, onBooked }) {
+export default function BookingModal({ seat, startIso, endIso, graceMinutes = 15, onClose, onBooked }) {
   const [busy, setBusy] = useState(false);
   const toast = useToast();
   const duration = Math.round((new Date(endIso) - new Date(startIso)) / 60000);
+  const checkInBy = new Date(new Date(startIso).getTime() + graceMinutes * 60000);
 
   const book = async () => {
     setBusy(true);
@@ -27,8 +33,6 @@ export default function BookingModal({ seat, startIso, endIso, onClose, onBooked
     }
   };
 
-  const meta = SEAT_STATUS_META[seat.status] || SEAT_STATUS_META.free;
-
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-ink-950/70 p-4 backdrop-blur-sm">
       <div className="card w-full max-w-md card-pad">
@@ -36,7 +40,9 @@ export default function BookingModal({ seat, startIso, endIso, onClose, onBooked
           <div>
             <p className="text-xs uppercase tracking-wider text-slate-500">Confirm booking</p>
             <h3 className="mt-1 text-2xl font-bold text-white">Seat {seat.label}</h3>
-            <p className="text-sm text-slate-400">{seat.zoneName || 'Library seat'}</p>
+            <p className="text-sm text-slate-400">
+              {seat.zoneName || 'Library seat'} · {formatFullDate(startIso)}
+            </p>
           </div>
           <button type="button" onClick={onClose} className="btn-ghost btn-sm" aria-label="Close">
             ✕
@@ -57,8 +63,8 @@ export default function BookingModal({ seat, startIso, endIso, onClose, onBooked
             <dd className="mt-0.5 font-semibold text-white">{durationLabel(duration)}</dd>
           </div>
           <div className="rounded-xl border border-white/10 bg-white/5 p-3">
-            <dt className="text-[11px] uppercase tracking-wider text-slate-500">Status</dt>
-            <dd className="mt-0.5"><span className={`chip ${meta.tile}`}>{meta.label}</span></dd>
+            <dt className="text-[11px] uppercase tracking-wider text-slate-500">Check in by</dt>
+            <dd className="mt-0.5 font-semibold text-amber-300">{formatTime(checkInBy)}</dd>
           </div>
         </dl>
 
@@ -73,8 +79,8 @@ export default function BookingModal({ seat, startIso, endIso, onClose, onBooked
         )}
 
         <p className="mt-4 rounded-xl border border-amber-400/20 bg-amber-400/5 px-3 py-2 text-xs text-amber-200/90">
-          Check in within the grace period after the start time, otherwise the seat is released and
-          a no-show strike is recorded.
+          Check in by <strong>{formatTime(checkInBy)}</strong>. After that the seat is released and a
+          no-show strike is recorded. The seat frees up again at {formatTime(endIso)}.
         </p>
 
         <div className="mt-5 flex justify-end gap-2">
