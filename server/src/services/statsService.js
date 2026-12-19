@@ -36,14 +36,28 @@ function occupiedMinutes(bookings, start, end) {
   }, 0);
 }
 
-function overview(now = new Date()) {
-  const library = Library.primary();
+async function loadLibraryData() {
+  const library = await Library.primary();
   if (!library) return null;
+  const [seats, zones, bookings] = await Promise.all([
+    Seat.listByLibrary(library._id),
+    Zone.listByLibrary(library._id),
+    Booking.listAll(),
+  ]);
+  return { library, seats, zones, bookings };
+}
 
-  const seats = Seat.listByLibrary(library._id);
-  const zones = Zone.listByLibrary(library._id);
+async function overview(now = new Date()) {
+  const data = await loadLibraryData();
+  if (!data) return null;
+  const { library, seats, zones, bookings } = data;
   const timeZone = libraryZone(library);
-  const bookings = Booking.collection.find();
+
+  const [members, suspendedMembers] = await Promise.all([
+    User.count(),
+    User.count({ suspendedUntil: { $gt: now.toISOString() } }),
+  ]);
+
   const active = bookings.filter(
     (b) =>
       Booking.ACTIVE_STATUSES.includes(b.status) &&
@@ -97,7 +111,7 @@ function overview(now = new Date()) {
       seats: seats.length,
       blockedSeats: seats.filter((s) => s.isBlocked).length,
       zones: zones.length,
-      members: User.collection.count(),
+      members,
       activeBookings: active.length,
       occupancyPct: seats.length ? Math.round((active.length / seats.length) * 100) : 0,
       bookingsToday: todays.length,
@@ -105,22 +119,16 @@ function overview(now = new Date()) {
       noShowsToday: bookings.filter(
         (b) => b.status === 'no_show' && new Date(b.updatedAt) >= todayStart
       ).length,
-      suspendedMembers: User.collection.count(
-        (u) => u.suspendedUntil && new Date(u.suspendedUntil) > now
-      ),
+      suspendedMembers,
     },
     utilization7d: last7,
     topZones,
   };
 }
-
-function reports(now = new Date()) {
-  const library = Library.primary();
-  if (!library) return null;
-
-  const bookings = Booking.collection.find();
-  const seats = Seat.listByLibrary(library._id);
-  const zones = Zone.listByLibrary(library._id);
+async function reports(now = new Date()) {
+  const data = await loadLibraryData();
+  if (!data) return null;
+  const { library, seats, zones, bookings } = data;
   const timeZone = libraryZone(library);
   const todayStart = dayBoundsInZone(now, timeZone).start;
 
@@ -148,9 +156,7 @@ function reports(now = new Date()) {
 
   const zoneUtilization = zones.map((zone) => {
     const zoneSeats = seats.filter((s) => s.zoneId === zone._id);
-    const rows = bookings.filter(
-      (b) => b.zoneId === zone._id && new Date(b.start) >= weekAgo
-    );
+    const rows = bookings.filter((b) => b.zoneId === zone._id && new Date(b.start) >= weekAgo);
     const capacity = Math.max(1, zoneSeats.length * openMinutes(library) * 7);
     return {
       zoneId: zone._id,

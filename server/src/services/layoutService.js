@@ -25,8 +25,8 @@ const DEFAULT_RULES = {
   openHours: { open: '08:00', close: '22:00' },
 };
 
-function primaryLibrary() {
-  const library = Library.primary();
+async function primaryLibrary() {
+  const library = await Library.primary();
   if (!library) throw new ApiError(500, 'Library is not configured');
   return library;
 }
@@ -35,8 +35,8 @@ function getLibrary() {
   return primaryLibrary();
 }
 
-function updateLibrary(patch) {
-  const library = primaryLibrary();
+async function updateLibrary(patch) {
+  const library = await primaryLibrary();
   const openHours = { ...library.openHours, ...(patch.openHours || {}) };
   const settingsPatch = patch.settings || {};
 
@@ -57,22 +57,24 @@ function updateLibrary(patch) {
     },
   };
 
-  const updated = Library.update(library._id, next);
+  const updated = await Library.update(library._id, next);
   // The timezone is validated at the edge; a bad one must never reach Intl.
   try {
     new Intl.DateTimeFormat('en-GB', { timeZone: updated.timezone || 'Asia/Kolkata' });
   } catch (err) {
-    Library.update(library._id, { timezone: library.timezone });
+    await Library.update(library._id, { timezone: library.timezone });
     throw new ApiError(400, 'Unknown timezone');
   }
   return updated;
 }
 
-function listFloors() {
-  const library = primaryLibrary();
-  const floors = Floor.listByLibrary(library._id);
-  const zones = Zone.listByLibrary(library._id);
-  const seats = Seat.listByLibrary(library._id);
+async function listFloors() {
+  const library = await primaryLibrary();
+  const [floors, zones, seats] = await Promise.all([
+    Floor.listByLibrary(library._id),
+    Zone.listByLibrary(library._id),
+    Seat.listByLibrary(library._id),
+  ]);
   return floors.map((floor) => ({
     ...floor,
     zones: zones.filter((z) => z.floorId === floor._id),
@@ -80,9 +82,9 @@ function listFloors() {
   }));
 }
 
-function createFloor({ name, gridRows, gridCols, order }) {
-  const library = primaryLibrary();
-  const floors = Floor.listByLibrary(library._id);
+async function createFloor({ name, gridRows, gridCols, order }) {
+  const library = await primaryLibrary();
+  const floors = await Floor.listByLibrary(library._id);
   return Floor.create({
     libraryId: library._id,
     name,
@@ -93,8 +95,8 @@ function createFloor({ name, gridRows, gridCols, order }) {
   });
 }
 
-function updateFloor(floorId, patch) {
-  const floor = Floor.findById(floorId);
+async function updateFloor(floorId, patch) {
+  const floor = await Floor.findById(floorId);
   if (!floor) throw new ApiError(404, 'Floor not found');
   const allowed = {};
   for (const key of ['name', 'gridRows', 'gridCols', 'order']) {
@@ -103,29 +105,35 @@ function updateFloor(floorId, patch) {
   return Floor.update(floorId, allowed);
 }
 
-function deleteFloor(floorId) {
-  const floor = Floor.findById(floorId);
+async function deleteFloor(floorId) {
+  const floor = await Floor.findById(floorId);
   if (!floor) throw new ApiError(404, 'Floor not found');
 
-  const seatIds = new Set(Seat.listByFloor(floorId).map((s) => s._id));
-  const active = Booking.collection.find(
-    (b) => seatIds.has(b.resourceId) && Booking.ACTIVE_STATUSES.includes(b.status)
-  );
-  if (active.length) {
-    throw new ApiError(409, 'Cannot delete a floor that has active bookings', 'BOOKING_CONFLICT');
+  const seatIds = (await Seat.listByFloor(floorId)).map((s) => s._id);
+  if (seatIds.length) {
+    const active = await Booking.collection.find({
+      resourceId: { $in: seatIds },
+      status: { $in: Booking.ACTIVE_STATUSES },
+    });
+    if (active.length) {
+      throw new ApiError(409, 'Cannot delete a floor that has active bookings', 'BOOKING_CONFLICT');
+    }
   }
 
-  Seat.removeByFloor(floorId);
-  Zone.listByFloor(floorId).forEach((z) => Zone.remove(z._id));
-  Room.listByFloor(floorId).forEach((r) => Room.remove(r._id));
-  Floor.remove(floorId);
+  await Seat.removeByFloor(floorId);
+  const zones = await Zone.listByFloor(floorId);
+  await Promise.all(zones.map((z) => Zone.remove(z._id)));
+  const rooms = await Room.listByFloor(floorId);
+  await Promise.all(rooms.map((r) => Room.remove(r._id)));
+  await Floor.remove(floorId);
   return { deleted: true };
 }
-
-function listZones(floorId) {
-  const library = primaryLibrary();
-  const zones = floorId ? Zone.listByFloor(floorId) : Zone.listByLibrary(library._id);
-  const seats = Seat.listByLibrary(library._id);
+async function listZones(floorId) {
+  const library = await primaryLibrary();
+  const [zones, seats] = await Promise.all([
+    floorId ? Zone.listByFloor(floorId) : Zone.listByLibrary(library._id),
+    Seat.listByLibrary(library._id),
+  ]);
   return zones.map((zone) => ({
     ...zone,
     seatCount: seats.filter((s) => s.zoneId === zone._id).length,
@@ -160,15 +168,15 @@ function normaliseZonePayload(payload, libraryId, floorId) {
   };
 }
 
-function createZone(payload) {
-  const library = primaryLibrary();
-  const floor = Floor.findById(payload.floorId);
+async function createZone(payload) {
+  const library = await primaryLibrary();
+  const floor = await Floor.findById(payload.floorId);
   if (!floor) throw new ApiError(404, 'Floor not found');
   return Zone.create(normaliseZonePayload(payload, library._id, floor._id));
 }
 
-function updateZone(zoneId, payload) {
-  const zone = Zone.findById(zoneId);
+async function updateZone(zoneId, payload) {
+  const zone = await Zone.findById(zoneId);
   if (!zone) throw new ApiError(404, 'Zone not found');
 
   const patch = {};
@@ -185,10 +193,10 @@ function updateZone(zoneId, payload) {
   return Zone.update(zoneId, patch);
 }
 
-function deleteZone(zoneId) {
-  const zone = Zone.findById(zoneId);
+async function deleteZone(zoneId) {
+  const zone = await Zone.findById(zoneId);
   if (!zone) throw new ApiError(404, 'Zone not found');
-  const seatCount = Seat.listByZone(zoneId).length;
+  const seatCount = (await Seat.listByZone(zoneId)).length;
   if (seatCount) {
     throw new ApiError(
       409,
@@ -196,7 +204,7 @@ function deleteZone(zoneId) {
       'BOOKING_CONFLICT'
     );
   }
-  Zone.remove(zoneId);
+  await Zone.remove(zoneId);
   return { deleted: true };
 }
 
@@ -209,23 +217,23 @@ function assertCellInBounds(floor, seat) {
   }
 }
 
-function listSeats({ floorId, zoneId } = {}) {
-  const library = primaryLibrary();
-  let seats = Seat.listByLibrary(library._id);
+async function listSeats({ floorId, zoneId } = {}) {
+  const library = await primaryLibrary();
+  let seats = await Seat.listByLibrary(library._id);
   if (floorId) seats = seats.filter((s) => s.floorId === floorId);
   if (zoneId) seats = seats.filter((s) => s.zoneId === zoneId);
   return seats;
 }
 
-function createSeat(payload) {
-  const library = primaryLibrary();
-  const floor = Floor.findById(payload.floorId);
+async function createSeat(payload) {
+  const library = await primaryLibrary();
+  const floor = await Floor.findById(payload.floorId);
   if (!floor) throw new ApiError(404, 'Floor not found');
-  const zone = Zone.findById(payload.zoneId);
+  const zone = await Zone.findById(payload.zoneId);
   if (!zone) throw new ApiError(404, 'Zone not found');
 
   assertCellInBounds(floor, payload);
-  const existing = Seat.listByFloor(floor._id);
+  const existing = await Seat.listByFloor(floor._id);
   if (existing.some((s) => s.label.toLowerCase() === String(payload.label).toLowerCase())) {
     throw new ApiError(409, `Seat label ${payload.label} already exists on this floor`);
   }
@@ -245,18 +253,23 @@ function createSeat(payload) {
     isBlocked: Boolean(payload.isBlocked),
   });
 }
-
 /** Fill a rectangular block of cells with sequentially labelled seats. */
-function bulkCreateSeats(payload) {
-  const library = primaryLibrary();
-  const floor = Floor.findById(payload.floorId);
+async function bulkCreateSeats(payload) {
+  const library = await primaryLibrary();
+  const floor = await Floor.findById(payload.floorId);
   if (!floor) throw new ApiError(404, 'Floor not found');
-  const zone = Zone.findById(payload.zoneId);
+  const zone = await Zone.findById(payload.zoneId);
   if (!zone) throw new ApiError(404, 'Zone not found');
 
-  const existing = Seat.listByFloor(floor._id);
+  const existing = await Seat.listByFloor(floor._id);
   const taken = new Set(existing.map((s) => `${s.x}:${s.y}`));
-  let seq = existing.length + 1;
+  // Continue from the highest existing number, not the row count: deletions must
+  // never make the next label collide with a seat that still exists.
+  let seq =
+    existing.reduce((highest, seat) => {
+      const digits = Number.parseInt(String(seat.label || '').replace(/[^0-9]/g, ''), 10);
+      return Number.isNaN(digits) ? highest : Math.max(highest, digits);
+    }, 0) + 1;
   const docs = [];
 
   for (let r = 0; r < payload.rows; r += 1) {
@@ -284,8 +297,8 @@ function bulkCreateSeats(payload) {
   return Seat.createMany(docs);
 }
 
-function updateSeat(seatId, patch) {
-  const seat = Seat.findById(seatId);
+async function updateSeat(seatId, patch) {
+  const seat = await Seat.findById(seatId);
   if (!seat) throw new ApiError(404, 'Seat not found');
 
   const allowed = {};
@@ -293,7 +306,8 @@ function updateSeat(seatId, patch) {
     if (patch[key] !== undefined) allowed[key] = patch[key];
   }
   if (allowed.x !== undefined || allowed.y !== undefined) {
-    assertCellInBounds(Floor.findById(seat.floorId), {
+    const floor = await Floor.findById(seat.floorId);
+    assertCellInBounds(floor, {
       label: seat.label,
       x: allowed.x ?? seat.x,
       y: allowed.y ?? seat.y,
@@ -302,37 +316,37 @@ function updateSeat(seatId, patch) {
   return Seat.update(seatId, allowed);
 }
 
-function setSeatBlocked(seatId, isBlocked) {
-  const seat = Seat.findById(seatId);
+async function setSeatBlocked(seatId, isBlocked) {
+  const seat = await Seat.findById(seatId);
   if (!seat) throw new ApiError(404, 'Seat not found');
   return Seat.update(seatId, { isBlocked: Boolean(isBlocked) });
 }
 
-function deleteSeat(seatId) {
-  const seat = Seat.findById(seatId);
+async function deleteSeat(seatId) {
+  const seat = await Seat.findById(seatId);
   if (!seat) throw new ApiError(404, 'Seat not found');
-  const active = Booking.collection.find(
-    (b) => b.resourceId === seatId && Booking.ACTIVE_STATUSES.includes(b.status)
-  );
+  const active = await Booking.collection.find({
+    resourceId: seatId,
+    status: { $in: Booking.ACTIVE_STATUSES },
+  });
   if (active.length) {
     throw new ApiError(409, 'Seat has an active booking and cannot be deleted', 'BOOKING_CONFLICT');
   }
-  Seat.remove(seatId);
+  await Seat.remove(seatId);
   return { deleted: true };
 }
-
 /**
  * Single PUT that saves a whole floor.
- * Seats are matched by label, so existing _ids (and their booking history)
- * survive a re-save. A seat missing from the payload is removed unless it still
- * holds an active booking, in which case it is reported back as skipped.
+ * Seats are matched by id first (so renaming keeps history), then by label. A
+ * seat missing from the payload is removed unless it still holds an active
+ * booking, in which case it is reported back as skipped.
  */
-function saveLayout(floorId, payload) {
-  const floor = Floor.findById(floorId);
+async function saveLayout(floorId, payload) {
+  const floor = await Floor.findById(floorId);
   if (!floor) throw new ApiError(404, 'Floor not found');
 
-  const zoneIds = new Set(Zone.listByFloor(floorId).map((z) => z._id));
-  const existing = Seat.listByFloor(floorId);
+  const zoneIds = new Set((await Zone.listByFloor(floorId)).map((z) => z._id));
+  const existing = await Seat.listByFloor(floorId);
   const byLabel = new Map(existing.map((s) => [s.label, s]));
   const byId = new Map(existing.map((s) => [s._id, s]));
   const seenLabels = new Set();
@@ -373,34 +387,39 @@ function saveLayout(floorId, payload) {
     // Prefer the stable id so renaming a seat keeps its booking history.
     const existingSeat = byId.get(incoming.id || incoming._id) || byLabel.get(label);
     if (existingSeat) {
-      Seat.update(existingSeat._id, patch);
+      await Seat.update(existingSeat._id, patch);
       matchedIds.add(existingSeat._id);
       result.updated += 1;
     } else {
-      Seat.create({ libraryId: floor.libraryId, floorId: floor._id, rotation: 0, ...patch });
+      await Seat.create({ libraryId: floor.libraryId, floorId: floor._id, rotation: 0, ...patch });
       result.created += 1;
     }
   }
 
   for (const seat of existing) {
     if (matchedIds.has(seat._id) || seenLabels.has(seat.label)) continue;
-    const active = Booking.collection.find(
-      (b) => b.resourceId === seat._id && Booking.ACTIVE_STATUSES.includes(b.status)
-    );
+    const active = await Booking.collection.find({
+      resourceId: seat._id,
+      status: { $in: Booking.ACTIVE_STATUSES },
+    });
     if (active.length) {
       result.skipped.push(seat.label);
       continue;
     }
-    Seat.remove(seat._id);
+    await Seat.remove(seat._id);
   }
 
-  Floor.update(floorId, {
+  await Floor.update(floorId, {
     gridRows: payload.gridRows,
     gridCols: payload.gridCols,
     layout: payload.layout || floor.layout,
   });
 
-  return { ...result, seats: Seat.listByFloor(floorId), floor: Floor.findById(floorId) };
+  return {
+    ...result,
+    seats: await Seat.listByFloor(floorId),
+    floor: await Floor.findById(floorId),
+  };
 }
 
 module.exports = {
@@ -425,4 +444,3 @@ module.exports = {
   deleteSeat,
   saveLayout,
 };
-

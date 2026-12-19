@@ -18,7 +18,7 @@ Error codes: `VALIDATION_ERROR` (400), `UNAUTHENTICATED` (401), `FORBIDDEN` (403
 
 ## Health
 
-`GET /health` → `{ status: "ok", service, store, uptimeSeconds, time }`
+`GET /health` → `{ status: "ok", service, store, uptimeSeconds, time }` (`store` is `mongo` or `json`, so you can confirm which backend the API is serving from)
 
 ---
 

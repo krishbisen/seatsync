@@ -1,14 +1,14 @@
 const request = require('supertest');
 const createApp = require('../src/app');
-const store = require('../src/db/jsonStore');
+const store = require('../src/db/store');
 const Seat = require('../src/models/Seat');
 const { seedDatabase } = require('../src/seed/seed');
 
 async function bootstrap() {
-  store.reset();
+  await store.connect();
+  await store.reset();
   await seedDatabase({ force: true });
-  const app = createApp();
-  return app;
+  return createApp();
 }
 
 async function login(app, email, password) {
@@ -35,8 +35,17 @@ function isoRange(hour, durationMins = 60, minute = 0) {
   };
 }
 
-function freeSeatOnFloor(floorId, excludeIds = []) {
-  return Seat.listByFloor(floorId).find((s) => !s.isBlocked && !excludeIds.includes(s._id));
+async function freeSeatOnFloor(floorId, excludeIds = []) {
+  const seats = await Seat.listByFloor(floorId);
+  return seats.find((s) => !s.isBlocked && !excludeIds.includes(s._id));
 }
 
-module.exports = { bootstrap, login, auth, tomorrowAt, isoRange, freeSeatOnFloor, Seat };
+module.exports = {
+  bootstrap,
+  login,
+  auth,
+  tomorrowAt,
+  isoRange,
+  freeSeatOnFloor,
+  Seat,
+};

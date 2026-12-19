@@ -35,8 +35,9 @@ function verifyToken(token) {
 }
 
 /** Highest existing number + 1, so deletions can never cause a collision. */
-function nextMemberId() {
-  const highest = User.collection.find().reduce((max, user) => {
+async function nextMemberId() {
+  const rows = await User.list();
+  const highest = rows.reduce((max, user) => {
     const digits = Number.parseInt(String(user.memberId || '').replace(/[^0-9]/g, ''), 10);
     return Number.isNaN(digits) ? max : Math.max(max, digits);
   }, 1000);
@@ -47,13 +48,13 @@ async function registerStudent({ name, rollNo, className, password }) {
   const normalisedRoll = String(rollNo).trim().toUpperCase();
   const normalisedClass = String(className).trim();
 
-  if (User.findByRollNo(normalisedRoll, normalisedClass)) {
+  if (await User.findByRollNo(normalisedRoll, normalisedClass)) {
     throw new ApiError(409, 'This roll number is already registered in that class', 'VALIDATION_ERROR');
   }
 
-  const library = Library.primary();
+  const library = await Library.primary();
   const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
-  const user = User.create({
+  const user = await User.create({
     name: String(name).trim(),
     role: 'student',
     rollNo: normalisedRoll,
@@ -79,19 +80,19 @@ async function registerStaff({ name, email, password, inviteCode }) {
       'FORBIDDEN'
     );
   }
-  if (User.findByEmail(normalisedEmail)) {
+  if (await User.findByEmail(normalisedEmail)) {
     throw new ApiError(409, 'Registration could not be completed with those details', 'VALIDATION_ERROR');
   }
 
-  const library = Library.primary();
+  const library = await Library.primary();
   const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
-  const user = User.create({
+  const user = await User.create({
     name: String(name).trim(),
     email: normalisedEmail,
     role: 'librarian',
     passwordHash,
     libraryId: library?._id || null,
-    memberId: nextMemberId(),
+    memberId: await nextMemberId(),
     strikes: [],
     suspendedUntil: null,
     isApproved: true,
@@ -103,8 +104,8 @@ async function registerStaff({ name, email, password, inviteCode }) {
 async function login({ email, rollNo, className, password }) {
   const user =
     email != null
-      ? User.findByEmail(email)
-      : User.findByRollNo(String(rollNo || '').trim(), String(className || '').trim());
+      ? await User.findByEmail(email)
+      : await User.findByRollNo(String(rollNo || '').trim(), String(className || '').trim());
 
   const matches = await bcrypt.compare(password, user ? user.passwordHash : DUMMY_HASH);
   if (!user || !matches) {

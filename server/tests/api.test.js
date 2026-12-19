@@ -11,7 +11,7 @@ beforeAll(async () => {
   app = await bootstrap();
   studentToken = await login(app, 'student@seatsync.dev', 'Student@123');
   librarianToken = await login(app, 'librarian@seatsync.dev', 'Librarian@123');
-  floor = Floor.collection.findOne(() => true);
+  [floor] = await Floor.collection.find({}, { sort: [{ order: 1 }], limit: 1 });
 });
 
 describe('auth API', () => {
@@ -67,7 +67,6 @@ describe('auth API', () => {
     expect(res.status).toBe(403);
   });
 });
-
 describe('seat map + booking API', () => {
   test('lists floors with nested zones', async () => {
     const res = await request(app).get('/api/floors');
@@ -90,7 +89,7 @@ describe('seat map + booking API', () => {
 
   test('creates a booking and rejects the same slot twice', async () => {
     const range = isoRange(11, 60);
-    const seat = freeSeatOnFloor(floor._id);
+    const seat = await freeSeatOnFloor(floor._id);
 
     const first = await request(app)
       .post('/api/bookings')
@@ -130,7 +129,6 @@ describe('seat map + booking API', () => {
     expect(res.status).toBe(401);
   });
 });
-
 describe('admin API', () => {
   test('only staff can read the dashboard', async () => {
     const asStudent = await request(app).get('/api/admin/stats').set(auth(studentToken));
@@ -142,7 +140,7 @@ describe('admin API', () => {
   });
 
   test('staff can block a seat and students cannot', async () => {
-    const seat = Seat.collection.findOne((s) => !s.isBlocked);
+    const [seat] = await Seat.collection.find({ isBlocked: false }, { limit: 1 });
 
     const denied = await request(app)
       .patch(`/api/seats/${seat._id}/block`)
@@ -159,7 +157,7 @@ describe('admin API', () => {
   });
 
   test('saving a layout keeps seat ids for unchanged labels', async () => {
-    const seats = Seat.listByFloor(floor._id);
+    const seats = await Seat.listByFloor(floor._id);
     const payload = {
       gridRows: floor.gridRows,
       gridCols: floor.gridCols,

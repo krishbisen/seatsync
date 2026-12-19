@@ -1,11 +1,11 @@
-const createApp = require('./app');
+const store = require('./db/store');
 const env = require('./config/env');
-const store = require('./db/jsonStore');
 const { seedDatabase } = require('./seed/seed');
 const { startAutoRelease } = require('./jobs/autoRelease');
 
 async function bootstrap() {
-  store.init();
+  const connection = await store.connect();
+  console.log(`[db] ${connection.backend} store ready (${connection.location})`);
 
   if (env.allowDemoSeed) {
     const seed = await seedDatabase();
@@ -19,18 +19,19 @@ async function bootstrap() {
     console.log('[seed] skipped: demo seeding is disabled outside development');
   }
 
+  const createApp = require('./app');
   const app = createApp();
   const server = app.listen(env.port, () => {
     console.log(`[api] SeatSync listening on http://localhost:${env.port}/api`);
-    console.log(`[api] data store: ${store.dataDir}`);
   });
 
   startAutoRelease();
 
   const shutdown = async (signal) => {
-    console.log(`\n[api] ${signal} received, flushing data store...`);
+    console.log(`\n[api] ${signal} received, closing connections...`);
     server.close(async () => {
       await store.flush();
+      await store.disconnect();
       process.exit(0);
     });
   };

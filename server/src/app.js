@@ -57,7 +57,7 @@ function createApp() {
       data: {
         status: 'ok',
         service: 'seatsync-api',
-        store: 'json',
+        store: env.dataStore,
         uptimeSeconds: Math.round(process.uptime()),
         time: new Date().toISOString(),
       },

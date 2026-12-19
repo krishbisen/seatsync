@@ -8,6 +8,13 @@ const nodeEnv = process.env.NODE_ENV || 'development';
 const isProduction = nodeEnv === 'production';
 const jwtSecret = process.env.JWT_SECRET || 'seatsync_dev_secret_change_me';
 const inviteCode = process.env.LIBRARIAN_INVITE_CODE || 'SEATSYNC-LIB';
+const mongoUri = String(process.env.MONGO_URI || '').trim();
+const rawStore = String(process.env.DATA_STORE || (mongoUri ? 'mongo' : 'json')).toLowerCase();
+const dataStore = rawStore === 'mongo' ? 'mongo' : 'json';
+
+if (dataStore === 'mongo' && !mongoUri) {
+  throw new Error('DATA_STORE=mongo requires MONGO_URI (see server/.env.example)');
+}
 
 const env = {
   nodeEnv,
@@ -20,6 +27,10 @@ const env = {
   librarianInviteCode: inviteCode,
   autoReleaseIntervalMs: Number(process.env.AUTO_RELEASE_INTERVAL_MS || 60000),
   dataDir: path.isAbsolute(rawDataDir) ? rawDataDir : path.resolve(serverRoot, rawDataDir),
+  // Persistence: Mongo when MONGO_URI is present, JSON files otherwise.
+  dataStore,
+  mongoUri,
+  mongoDbName: process.env.MONGO_DB_NAME || 'seatsync',
   // Booking engine constant: every booking is normalised into 15-minute buckets.
   bucketMinutes: 15,
   defaultTimezone: process.env.DEFAULT_TIMEZONE || 'Asia/Kolkata',

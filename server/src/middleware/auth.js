@@ -9,19 +9,19 @@ function extractToken(req) {
   return header.slice(7).trim();
 }
 
-function loadUserFromToken(token) {
+async function loadUserFromToken(token) {
   const payload = verifyToken(token);
-  const user = User.findById(payload.sub);
+  const user = await User.findById(payload.sub);
   if (!user) throw new ApiError(401, 'Account no longer exists', 'UNAUTHENTICATED');
   return user;
 }
 
 /** Authentication only. Suspended members can still read /me and cancel bookings. */
-function requireAuth(req, res, next) {
+async function requireAuth(req, res, next) {
   const token = extractToken(req);
   if (!token) return next(new ApiError(401, 'Authentication required', 'UNAUTHENTICATED'));
   try {
-    req.user = loadUserFromToken(token);
+    req.user = await loadUserFromToken(token);
     return next();
   } catch (err) {
     if (err.name === 'TokenExpiredError' || err.name === 'JsonWebTokenError') {
@@ -45,11 +45,11 @@ function requireActive(req, res, next) {
 }
 
 /** Public endpoints that personalise their response can use this. */
-function optionalAuth(req, res, next) {
+async function optionalAuth(req, res, next) {
   const token = extractToken(req);
   if (!token) return next();
   try {
-    req.user = loadUserFromToken(token);
+    req.user = await loadUserFromToken(token);
   } catch (err) {
     req.user = null;
   }

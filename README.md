@@ -9,9 +9,9 @@ SeatSync is a MERN-shaped monorepo: a React (Vite + Tailwind) client and an Expr
 library is modelled as data — floors, zones, seats and rules — so a librarian can build any floor
 plan inside the app instead of hardcoding it.
 
-> **Storage note:** MongoDB is **not** installed in this workspace. The API persists to a JSON
-> document store (`server/data/*.json`) behind a repository layer that mirrors Mongoose. Swapping in
-> MongoDB later is a single-module change — see [Data store](#data-store) below.
+> **Storage:** the API is connected to **MongoDB Atlas** (`seatsync` database) through Mongoose, with
+> unique indexes that make double bookings impossible at the database level. A JSON file store ships
+> alongside it for offline work and CI, selected with `DATA_STORE` — see [Data store](#data-store).
 
 ---
 
@@ -61,9 +61,9 @@ Librarian self-registration requires the invite code from `LIBRARIAN_INVITE_CODE
 
 ### Roadmap (deliberately out of scope)
 
-Socket.io live map updates, approvals UI for `AccessRequest`, waitlists, group-room attendee
-confirmation, QR check-in, email reminders, canvas map (`react-konva`), PWA, multi-library tenancy,
-MongoDB Atlas deployment, PDF report export.
+Socket.io live map updates, waitlists, group-room attendee confirmation, QR check-in, email
+reminders, canvas map (`react-konva`), multi-library tenancy, MongoDB transactions for
+create/extend, PDF report export.
 
 ## Tech stack
 
@@ -71,7 +71,7 @@ MongoDB Atlas deployment, PDF report export.
 | --- | --- |
 | Client | React 18, Vite 5, React Router 6, Tailwind CSS 3, Axios, Recharts |
 | Server | Node.js, Express 4 |
-| Persistence | JSON document store behind a Mongoose-shaped repository layer (MongoDB-ready) |
+| Persistence | MongoDB Atlas via Mongoose (unique indexes), with a JSON file adapter for offline/CI |
 | Auth | JWT + bcryptjs, role middleware |
 | Validation | Zod on every body and query |
 | Jobs | In-process interval (`jobs/autoRelease.js`) instead of node-cron (same semantics, fewer deps) |
@@ -83,9 +83,9 @@ MongoDB Atlas deployment, PDF report export.
 ## Architecture
 
 ```
-React client  <---- REST/JSON ---->  Express API  ---->  JSON document store
-   (Vite)                              |                  (Mongo-ready adapter)
-                                       |
+React client  <---- REST/JSON ---->  Express API  ---->  MongoDB Atlas
+   (Vite)                              |                  (or JSON files when
+                                       |                   DATA_STORE=json)
                                 auto-release sweep (60s)
 ```
 
@@ -110,8 +110,9 @@ seatsync/
 │   └── App.jsx  main.jsx  index.css
 ├── server/src/
 │   ├── config/env.js
-│   ├── db/jsonStore.js      ← the only persistence module
-│   ├── models/              User, Library, Floor, Zone, Seat, Room, Booking, BookingSlot, AccessRequest, AuditLog
+│   ├── db/                  store.js (picks a backend), mongoStore.js, jsonStore.js,
+│   │                        schema.js (collections, unique indexes), filters.js
+│   ├── models/              User, Library, Floor, Zone, Seat, Room, Booking, BookingSlot, AccessRequest, AuditLog, Announcement
 │   ├── services/            bookingService, layoutService, authService, strikeService, statsService
 │   ├── controllers/  routes/
 │   ├── middleware/          auth, role, validate, errorHandler
@@ -129,17 +130,18 @@ seatsync/
 
 ## Getting started
 
-Requirements: **Node 18+** and npm. MongoDB is **not** required.
+Requirements: **Node 20+** and npm (Mongoose 9 requires Node 20). A MongoDB connection is optional:
+without `MONGO_URI` the API falls back to JSON files.
 
 ```bash
 git clone https://github.com/krishbisen/sea_tsy_nc.git
 cd sea_tsy_nc
 npm install
 
-cp server/.env.example server/.env     # optional, defaults work locally
+cp server/.env.example server/.env     # add MONGO_URI here to use Atlas
 cp client/.env.example client/.env
 
-npm run seed      # writes server/data/*.json with the demo library + accounts
+npm run seed      # demo library + accounts (into Mongo, or server/data/*.json)
 npm run dev       # API on :5000, Vite on :5173
 ```
 
@@ -193,29 +195,60 @@ navigation on phones, 44px minimum tap targets, 16px inputs so the keyboard does
 
 ## Data store
 
-MongoDB is intentionally not installed for this build. `server/src/db/jsonStore.js` is the only
-module that touches persistence and it exposes the same helpers a Mongoose model would:
-`find`, `findOne`, `findById`, `count`, `insert`, `insertMany`, `updateById`, `deleteById`,
-`deleteWhere`.
+One interface, two backends. `server/src/db/store.js` picks one at boot:
 
-What that gives you:
+| `DATA_STORE` | Backend | Used for |
+| --- | --- | --- |
+| `mongo` (default when `MONGO_URI` is set) | MongoDB Atlas via Mongoose | this deployment, and any host |
+| `json` | `server/data/*.json` | offline development, CI, no-database demos |
 
-- every model in `src/models` is written against those helpers, not `fs`;
-- writes are serialized and flushed atomically (temp file + rename, with Windows-safe retries);
-- `withLock()` provides the critical section the booking engine needs.
+Both backends speak the **same Mongo-style query filters** (`db/filters.js` implements the subset the
+models use) and enforce the **same unique constraints** declared in one place (`db/schema.js`), so a
+test run on the JSON store exercises the queries Mongo will run in production.
 
-**Migrating to MongoDB later — this is not a single-module swap**
+```
+db/
+├── store.js        picks mongoStore or jsonStore
+├── mongoStore.js   Mongoose models (strict:false, string _id) + createIndexes
+├── jsonStore.js    in-memory documents, atomic file flush, serialized write queue
+├── schema.js       collection list, unique constraints, Mongo index specs
+└── filters.js      $eq $ne $in $nin $gt $gte $lt $lte $exists $regex $all $size $not, $and/$or/$nor
+```
 
-Every model call today is synchronous (`User.findById(...)` returns a value); Mongoose is async, so
-the middleware, services, controllers, `autoRelease.js`, seed and tests all become `async`. The
-repository shape keeps the change contained, but budget a day, not an hour:
+### Indexes (created on boot, verified in Atlas)
 
-1. `npm i mongoose`, add `MONGO_URI` to `env.js`, and `await connect()` before `listen`.
-2. Convert the 11 models to schemas; store `Date` values instead of ISO strings.
-3. Add the indexes: unique `(resourceId, bucketStart)` on booking slots, unique `(email)`,
-   `{ floorId, label }` and `{ floorId, x, y }` on seats, plus booking lookup indexes.
-4. Replace `withLock(...)` with the slot-first insert pattern (or a transaction on a replica set).
-5. Move tests to `mongodb-memory-server` (replica set if using transactions).
+| Collection | Index | Why |
+| --- | --- | --- |
+| `bookingSlots` | **unique** `{ resourceId, bucketStart }` | double booking is impossible at the DB level, not just in app code |
+| `users` | **unique** `{ emailLower }`, **unique** `{ rollKey }` | one account per email / per roll number + class |
+| `seats` | **unique** `{ floorId, label }`, **unique** `{ floorId, x, y }` | no duplicate labels or two seats on one cell |
+| `bookings` | `{ userId, start }`, `{ resourceId, status, start, end }`, `{ status, start }` | the availability and admin queries |
+| `auditLogs`, `announcements` | `{ createdAt }`, `{ pinned, createdAt }` | newest-first listings |
+
+Verified against the live cluster: listing indexes returns `resourceId_1_bucketStart_1 unique=true`
+and a direct duplicate insert is rejected with `E11000`.
+
+### Connecting your own cluster
+
+```bash
+# server/.env
+DATA_STORE=mongo
+MONGO_URI=mongodb+srv://<user>:<password>@cluster0.xxxxx.mongodb.net/?retryWrites=true&w=majority
+MONGO_DB_NAME=seatsync
+```
+
+`npm run seed -- --force` writes the demo library into that database; `npm run dev` then serves from it.
+
+**Campus/corporate networks:** some firewalls block DNS **SRV** lookups, which makes `mongodb+srv://`
+fail with `querySrv ECONNREFUSED` even though Atlas is reachable. Use the standard connection string
+instead — Atlas → *Connect → Drivers →* copy the non-SRV form listing the three shard hosts — and the
+driver connects fine. That is exactly what `server/.env` in this workspace does.
+
+### What changes when you flip the backend
+
+Nothing in the API surface. Every model call is already `async`, so `services/`, `controllers/`,
+`middleware/`, `jobs/autoRelease.js`, `seed/` and the tests work with either backend. That conversion
+was the migration: the earlier "single-module swap" claim was wrong and is gone.
 
 ---
 
@@ -246,7 +279,7 @@ A background sweep (`jobs/autoRelease.js`, every `AUTO_RELEASE_INTERVAL_MS`) doe
 npm test
 ```
 
-34 tests across four suites:
+37 tests across four suites:
 
 | Suite | Covers |
 | --- | --- |
@@ -255,7 +288,9 @@ npm test
 | `tests/api.test.js` | health, bad password 401, `/me` strips hashes, invite-code gate, floors, availability, booking 201 then 409, my bookings, Zod 400, auth 401, role 403, block seat, layout save preserves ids, reports + members |
 | `tests/concurrency.test.js` | two simultaneous requests for one seat produce exactly one 201 and one 409; adjacent slots still succeed |
 
-Each test file gets its own throwaway `DATA_DIR`, so runs are isolated and need no database.
+Each test file gets its own throwaway `DATA_DIR` and forces `DATA_STORE=json`, so runs are isolated,
+fast, and need no database — while still exercising the same filters and unique constraints the
+MongoDB deployment uses.
 
 ---
 
@@ -285,11 +320,11 @@ Error codes: `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `40
 
 See [docs/limitations.md](docs/limitations.md) for the full, honest list. The short version:
 
-- single-process bucket lock instead of a MongoDB transaction (correct for one API instance);
+- bookings are protected by a **unique index on `{ resourceId, bucketStart }`**, so the database
+  rejects a double booking even if two API instances race;
 - no QR/presence proof at check-in — check-in is trust-based within the grace window;
 - rooms are modelled and supported by the engine, but the student UI books seats only;
-- no Socket.io — the map refreshes on tab focus and via the refresh button;
-- demo data is JSON files, so a host with an ephemeral disk resets on redeploy unless Atlas is wired.
+- no Socket.io — the map refreshes on tab focus and via the refresh button.
 
 ---
 
@@ -308,12 +343,13 @@ endpoint against the running server, and building the client bundle.
 ## Deployment
 
 - **API:** Render web service, root `server`, start `npm start`, env `JWT_SECRET`, `CLIENT_URL`,
-  `DATA_DIR` (must be a persistent disk, or migrate to Atlas).
+  `DATA_STORE=mongo`, `MONGO_URI`, `MONGO_DB_NAME`. (Set `DATA_STORE=json` + a persistent `DATA_DIR`
+  only if you deliberately want the file store.)
 - **Client:** Vercel/Netlify, root `client`, build `npm run build`, env `VITE_API_URL`.
-- **Database:** MongoDB Atlas; follow the migration steps in [Data store](#data-store).
+- **Database:** MongoDB Atlas M0. Add `MONGO_URI` from *Connect → Drivers* (the non-SRV string if your
+  network blocks SRV), whitelist the host's IP, then run `npm run seed -- --force` once against it.
 
-Because the demo uses a JSON store, a free-tier host with an ephemeral filesystem will reset data on
-redeploy. That is why the Mongo migration path is documented rather than hidden.
+Data lives in Atlas, so redeploys do not wipe it. Indexes are created automatically on API boot.
 
 ---
 

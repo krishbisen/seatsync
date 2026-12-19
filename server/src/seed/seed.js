@@ -1,5 +1,5 @@
 const bcrypt = require('bcryptjs');
-const store = require('../db/jsonStore');
+const store = require('../db/store');
 const Library = require('../models/Library');
 const Floor = require('../models/Floor');
 const Zone = require('../models/Zone');
@@ -88,19 +88,20 @@ const ZONES_SPEC = [
 const FEATURES = ['power', 'window', 'quiet', 'monitor', 'ergonomic'];
 
 async function seedDatabase({ force = false } = {}) {
-  store.init();
-  const existingLibrary = Library.primary();
+  const existingLibrary = await Library.primary();
   if (existingLibrary && !force) {
     return { seeded: false, libraryId: existingLibrary._id };
   }
 
   if (force) {
-    for (const name of store.COLLECTIONS) store.getCollection(name).replaceAll([]);
+    for (const name of store.collections) {
+      await store.collection(name).replaceAll([]);
+    }
   }
 
   const library =
-    Library.primary() ||
-    Library.collection.insert({
+    (await Library.primary()) ||
+    (await Library.create({
       name: 'Frigga Central Library',
       address: 'MG Road, Bengaluru 560001',
       timezone: 'Asia/Kolkata',
@@ -119,42 +120,45 @@ async function seedDatabase({ force = false } = {}) {
         openHours: { open: '07:00', close: '23:00' },
         examMode: { enabled: false, maxDurationMins: 60, maxHoursPerDay: 2 },
       },
-    });
+    }));
 
-  const floors = ['Ground Floor', 'First Floor'].map((name, index) =>
-    Floor.create({
-      libraryId: library._id,
-      name,
-      gridRows: 6,
-      gridCols: 10,
-      order: index,
-      layout: {
-        walls: [{ x: 4, y: 0, h: 6 }],
-        doors: [{ x: 4, y: 5 }],
-        tables: [],
-      },
-    })
+  const floors = await Promise.all(
+    ['Ground Floor', 'First Floor'].map((name, index) =>
+      Floor.create({
+        libraryId: library._id,
+        name,
+        gridRows: 6,
+        gridCols: 10,
+        order: index,
+        layout: {
+          walls: [{ x: 4, y: 0, h: 6 }],
+          doors: [{ x: 4, y: 5 }],
+          tables: [],
+        },
+      })
+    )
   );
 
-  const zones = ZONES_SPEC.map((spec) =>
-    Zone.create({
-      libraryId: library._id,
-      floorId: floors[spec.floorIndex]._id,
-      name: spec.name,
-      type: spec.type,
-      color: spec.color,
-      bookingMode: spec.bookingMode,
-      capacity: null,
-      rules: {
-        maxDurationMins: spec.rules.maxDurationMins,
-        minDurationMins: spec.rules.minDurationMins,
-        requiresApproval: spec.rules.requiresApproval,
-        allowedRoles: ['student', 'librarian', 'admin'],
-        openHours: { open: '07:00', close: '23:00' },
-      },
-    })
+  const zones = await Promise.all(
+    ZONES_SPEC.map((spec) =>
+      Zone.create({
+        libraryId: library._id,
+        floorId: floors[spec.floorIndex]._id,
+        name: spec.name,
+        type: spec.type,
+        color: spec.color,
+        bookingMode: spec.bookingMode,
+        capacity: null,
+        rules: {
+          maxDurationMins: spec.rules.maxDurationMins,
+          minDurationMins: spec.rules.minDurationMins,
+          requiresApproval: spec.rules.requiresApproval,
+          allowedRoles: ['student', 'librarian', 'admin'],
+          openHours: { open: '07:00', close: '23:00' },
+        },
+      })
+    )
   );
-
   // Row 2 is a walkway, so the map reads like a floor plan rather than a matrix.
   const seatDocs = [];
   const seqByFloor = { 0: 1, 1: 1 };
@@ -185,15 +189,15 @@ async function seedDatabase({ force = false } = {}) {
     }
     seqByFloor[spec.floorIndex] = seq;
   });
-  const createdSeats = Seat.createMany(seatDocs);
+  const createdSeats = await Seat.createMany(seatDocs);
 
   // One seat is blocked by the librarian for maintenance.
-  if (createdSeats[7]) Seat.update(createdSeats[7]._id, { isBlocked: true });
+  if (createdSeats[7]) await Seat.update(createdSeats[7]._id, { isBlocked: true });
 
   const users = [];
   for (const demo of DEMO_USERS) {
     users.push(
-      User.create({
+      await User.create({
         name: demo.name,
         email: demo.email,
         rollNo: demo.rollNo || null,
@@ -212,9 +216,9 @@ async function seedDatabase({ force = false } = {}) {
   const student2 = users[1];
 
   /** Direct insert used only by the seed to build realistic history. */
-  const addBooking = ({ user, seat, start, end, status }) => {
+  const addBooking = async ({ user, seat, start, end, status }) => {
     const durationMins = Math.round((end.getTime() - start.getTime()) / 60000);
-    const booking = Booking.create({
+    const booking = await Booking.create({
       userId: user._id,
       userName: user.name,
       libraryId: library._id,
@@ -232,7 +236,7 @@ async function seedDatabase({ force = false } = {}) {
       attendees: [],
     });
     if (['booked', 'checked_in'].includes(status)) {
-      BookingSlot.insertMany(
+      await BookingSlot.insertMany(
         bucketsFor(start, end).map((bucketStart) => ({
           resourceId: seat._id,
           resourceType: 'seat',
@@ -255,7 +259,7 @@ async function seedDatabase({ force = false } = {}) {
   for (let day = -6; day <= -1; day += 1) {
     for (let i = 0; i < 3; i += 1) {
       const seat = createdSeats[(Math.abs(day) * 7 + i * 3) % createdSeats.length];
-      addBooking({
+      await addBooking({
         user: i % 2 === 0 ? student : student2,
         seat,
         start: at(day, 9 + i * 3),
@@ -274,7 +278,7 @@ async function seedDatabase({ force = false } = {}) {
 
   if (nowMins > 8 * 60 && nowMins < 20 * 60 && liveSeat) {
     const start = floorToBucket(new Date(now.getTime() - 30 * 60000));
-    addBooking({
+    await addBooking({
       user: student2,
       seat: liveSeat,
       start,
@@ -284,7 +288,7 @@ async function seedDatabase({ force = false } = {}) {
   }
   if (nowMins < 20 * 60 && upcomingSeat) {
     const start = floorToBucket(new Date(now.getTime() + 60 * 60000));
-    addBooking({
+    await addBooking({
       user: student2,
       seat: upcomingSeat,
       start,
@@ -293,7 +297,7 @@ async function seedDatabase({ force = false } = {}) {
     });
   }
 
-  Announcement.create({
+  await Announcement.create({
     title: 'Library timings extended during exams',
     body: 'The reading hall and silent zone stay open until 11:00 PM from Monday. Carry your ID card; entry after 9:00 PM is through the east gate.',
     pinned: true,
@@ -301,7 +305,7 @@ async function seedDatabase({ force = false } = {}) {
     authorId: users[2]._id,
     authorName: users[2].name,
   });
-  Announcement.create({
+  await Announcement.create({
     title: 'New computer lab seats added',
     body: 'Ten seats in the Computer Lab are now bookable. Maximum session length in that zone is two hours.',
     pinned: false,
@@ -310,7 +314,7 @@ async function seedDatabase({ force = false } = {}) {
     authorName: users[2].name,
   });
 
-  AuditLog.record({
+  await AuditLog.record({
     actorId: users[3]._id,
     actorName: users[3].name,
     action: 'library.seed',
@@ -334,9 +338,12 @@ module.exports = { seedDatabase, DEMO_USERS };
 
 if (require.main === module) {
   const force = process.argv.includes('--force');
-  seedDatabase({ force })
-    .then((result) => {
+  store
+    .connect()
+    .then(() => seedDatabase({ force }))
+    .then(async (result) => {
       console.log(JSON.stringify(result, null, 2));
+      await store.disconnect();
       process.exit(0);
     })
     .catch((err) => {

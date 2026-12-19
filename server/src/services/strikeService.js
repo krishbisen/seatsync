@@ -10,15 +10,15 @@ const DEFAULTS = {
   strikeWindowDays: 30,
 };
 
-function settings() {
-  const library = Library.primary();
+async function settings() {
+  const library = await Library.primary();
   return { ...DEFAULTS, ...(library?.settings || {}) };
 }
 
 /** Strikes decay by age, so no counter has to be mutated or reset. */
-function activeStrikes(user, now = new Date()) {
+function activeStrikes(user, now = new Date(), windowDays = 30) {
   if (!user?.strikes?.length) return [];
-  const windowMs = (settings().strikeWindowDays || 30) * DAY_MS;
+  const windowMs = (windowDays || 30) * DAY_MS;
   return user.strikes.filter((s) => now.getTime() - new Date(s.issuedAt).getTime() <= windowMs);
 }
 
@@ -36,14 +36,14 @@ function assertNotSuspended(user, now = new Date()) {
  * Record a strike. Because suspension is derived from active strikes, it is
  * never trusted from a client and never decremented by hand.
  */
-function applyStrike(userId, { reason, bookingId = null, now = new Date() }) {
-  const user = User.findById(userId);
+async function applyStrike(userId, { reason, bookingId = null, now = new Date() }) {
+  const user = await User.findById(userId);
   if (!user) return null;
 
-  const cfg = settings();
+  const cfg = await settings();
   const windowMs = (cfg.strikeWindowDays || 30) * DAY_MS;
   const strikes = [
-    ...activeStrikes(user, now),
+    ...activeStrikes(user, now, cfg.strikeWindowDays),
     { reason, issuedAt: now.toISOString(), bookingId },
   ].filter((s) => now.getTime() - new Date(s.issuedAt).getTime() <= windowMs);
 
@@ -57,12 +57,17 @@ function applyStrike(userId, { reason, bookingId = null, now = new Date() }) {
 }
 
 /** Called by the cron job; suspensions expire on their own timestamp. */
-function liftExpiredSuspensions(now = new Date()) {
-  const expired = User.collection.find(
-    (u) => u.suspendedUntil && new Date(u.suspendedUntil) <= now
-  );
-  expired.forEach((u) => User.update(u._id, { suspendedUntil: null }));
-  return expired.length;
+async function liftExpiredSuspensions(now = new Date()) {
+  const candidates = await User.list({ suspendedUntil: { $ne: null } });
+  const due = candidates.filter((u) => u.suspendedUntil && new Date(u.suspendedUntil) <= now);
+  await Promise.all(due.map((u) => User.update(u._id, { suspendedUntil: null })));
+  return due.length;
 }
 
-module.exports = { activeStrikes, assertNotSuspended, applyStrike, liftExpiredSuspensions, settings };
+module.exports = {
+  activeStrikes,
+  assertNotSuspended,
+  applyStrike,
+  liftExpiredSuspensions,
+  settings,
+};

@@ -19,6 +19,7 @@
     "express-rate-limit": "^8.7.6",
     "helmet": "^9.0.0",
     "jsonwebtoken": "^9.0.2",
+    "mongoose": "^9.13.6",
     "zod": "^3.24.1"
   },
   "devDependencies": {

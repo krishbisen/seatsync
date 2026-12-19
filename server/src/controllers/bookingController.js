@@ -8,16 +8,16 @@ const createBooking = asyncHandler(async (req, res) => {
   return sendOk(res, booking, 201);
 });
 
-const listMine = asyncHandler((req, res) =>
-  sendOk(res, bookingService.listMine(req.user._id, { status: req.query.status }))
+const listMine = asyncHandler(async (req, res) =>
+  sendOk(res, await bookingService.listMine(req.user._id, { status: req.query.status }))
 );
 
-const getBooking = asyncHandler((req, res) =>
-  sendOk(res, bookingService.getBooking(req.params.id, req.user))
+const getBooking = asyncHandler(async (req, res) =>
+  sendOk(res, await bookingService.getBooking(req.params.id, req.user))
 );
 
-const cancelBooking = asyncHandler((req, res) => {
-  const booking = bookingService.cancelBooking({
+const cancelBooking = asyncHandler(async (req, res) => {
+  const booking = await bookingService.cancelBooking({
     bookingId: req.params.id,
     actor: req.user,
     reason: req.body.reason,
@@ -25,8 +25,8 @@ const cancelBooking = asyncHandler((req, res) => {
   return sendOk(res, booking);
 });
 
-const checkIn = asyncHandler((req, res) =>
-  sendOk(res, bookingService.checkInBooking({ bookingId: req.params.id, user: req.user }))
+const checkIn = asyncHandler(async (req, res) =>
+  sendOk(res, await bookingService.checkInBooking({ bookingId: req.params.id, user: req.user }))
 );
 
 const extendBooking = asyncHandler(async (req, res) =>
@@ -41,13 +41,13 @@ const extendBooking = asyncHandler(async (req, res) =>
   )
 );
 
-const adminList = asyncHandler((req, res) => {
-  const { items, meta } = bookingService.adminList(req.query);
+const adminList = asyncHandler(async (req, res) => {
+  const { items, meta } = await bookingService.adminList(req.query);
   return sendPage(res, items, meta);
 });
 
-const adminCancel = asyncHandler((req, res) => {
-  const booking = bookingService.cancelBooking({
+const adminCancel = asyncHandler(async (req, res) => {
+  const booking = await bookingService.cancelBooking({
     bookingId: req.params.id,
     actor: req.user,
     reason: req.body.reason || 'Cancelled by librarian',

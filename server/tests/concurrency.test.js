@@ -9,8 +9,8 @@ let seat;
 beforeAll(async () => {
   app = await bootstrap();
   token = await login(app, 'student@seatsync.dev', 'Student@123');
-  const floor = Floor.collection.findOne(() => true);
-  seat = freeSeatOnFloor(floor._id);
+  const [floor] = await Floor.collection.find({}, { sort: [{ order: 1 }], limit: 1 });
+  seat = await freeSeatOnFloor(floor._id);
 });
 
 /**

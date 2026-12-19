@@ -7,7 +7,7 @@ const Booking = require('../models/Booking');
 const BookingSlot = require('../models/BookingSlot');
 const AccessRequest = require('../models/AccessRequest');
 const ApiError = require('../utils/ApiError');
-const { withLock } = require('../db/jsonStore');
+const { withLock } = require('../db/store');
 const env = require('../config/env');
 const {
   MINUTE,
@@ -41,8 +41,8 @@ const DEFAULT_SETTINGS = {
 const ALL_ROLES = ['student', 'librarian', 'admin'];
 const QUOTA_STATUSES = ['booked', 'checked_in', 'completed'];
 
-function libraryContext() {
-  const library = Library.primary();
+async function libraryContext() {
+  const library = await Library.primary();
   if (!library) throw new ApiError(500, 'Library is not configured');
 
   const settings = {
@@ -90,27 +90,28 @@ function resolveRules(settings, zone) {
   return merged;
 }
 
-function resolveResource(resourceType, resourceId) {
+async function resolveResource(resourceType, resourceId) {
   if (resourceType === 'room') {
-    const room = Room.findById(resourceId);
+    const room = await Room.findById(resourceId);
     if (!room) throw new ApiError(404, 'Room not found');
+    const [zone, floor] = await Promise.all([Zone.findById(room.zoneId), Floor.findById(room.floorId)]);
     return {
       resource: room,
-      zone: Zone.findById(room.zoneId),
-      floor: Floor.findById(room.floorId),
+      zone,
+      floor,
       label: room.name,
       resourceType: 'room',
     };
   }
 
-  const seat = Seat.findById(resourceId);
+  const seat = await Seat.findById(resourceId);
   if (!seat) throw new ApiError(404, 'Seat not found');
-  const zone = Zone.findById(seat.zoneId);
+  const [zone, floor] = await Promise.all([Zone.findById(seat.zoneId), Floor.findById(seat.floorId)]);
   if (!zone) throw new ApiError(409, 'This seat is not attached to a zone', 'BOOKING_CONFLICT');
   return {
     resource: seat,
     zone,
-    floor: Floor.findById(seat.floorId),
+    floor,
     label: seat.label,
     resourceType: 'seat',
   };
@@ -133,16 +134,15 @@ function assertOpenHours(startDate, endDate, openHours, timeZone) {
     throw new ApiError(400, `This zone closes at ${openHours.close}`);
   }
 }
-
-function bookedMinutesOnDay(userId, dayStart, dayEnd, excludeBookingId) {
-  const rows = Booking.collection.find(
-    (b) =>
-      b.userId === userId &&
-      b._id !== excludeBookingId &&
-      QUOTA_STATUSES.includes(b.status) &&
-      new Date(b.start) < dayEnd &&
-      new Date(b.end) > dayStart
-  );
+async function bookedMinutesOnDay(userId, dayStart, dayEnd, excludeBookingId) {
+  const filter = {
+    userId,
+    status: { $in: QUOTA_STATUSES },
+    start: { $lt: dayEnd.toISOString() },
+    end: { $gt: dayStart.toISOString() },
+  };
+  if (excludeBookingId) filter._id = { $ne: excludeBookingId };
+  const rows = await Booking.collection.find(filter);
   return rows.reduce((total, b) => {
     const from = Math.max(new Date(b.start).getTime(), dayStart.getTime());
     const to = Math.min(new Date(b.end).getTime(), dayEnd.getTime());
@@ -150,11 +150,13 @@ function bookedMinutesOnDay(userId, dayStart, dayEnd, excludeBookingId) {
   }, 0);
 }
 
-function decorate(booking) {
+async function decorate(booking) {
   if (!booking) return null;
-  const seat = booking.resourceType === 'seat' ? Seat.findById(booking.resourceId) : null;
-  const zone = Zone.findById(booking.zoneId);
-  const floor = Floor.findById(booking.floorId);
+  const [seat, zone, floor] = await Promise.all([
+    booking.resourceType === 'seat' ? Seat.findById(booking.resourceId) : null,
+    Zone.findById(booking.zoneId),
+    Floor.findById(booking.floorId),
+  ]);
   return {
     ...booking,
     seatLabel: seat?.label || booking.seatLabel || null,
@@ -163,6 +165,10 @@ function decorate(booking) {
     zoneColor: zone?.color || null,
     floorName: floor?.name || null,
   };
+}
+
+function decorateAll(bookings) {
+  return Promise.all(bookings.map((booking) => decorate(booking)));
 }
 
 /**
@@ -197,7 +203,6 @@ function validateWindow({ start, end, rules, now, requireFuture, timeZone, maxAd
   assertOpenHours(startDate, endDate, rules.openHours, timeZone);
   return { startDate, endDate, durationMins };
 }
-
 async function createBooking({
   user,
   resourceType = 'seat',
@@ -208,8 +213,8 @@ async function createBooking({
   attendees = [],
   now = new Date(),
 }) {
-  const { library, settings, timeZone } = libraryContext();
-  const { resource, zone, floor, label, resourceType: type } = resolveResource(
+  const { library, settings, timeZone } = await libraryContext();
+  const { resource, zone, floor, label, resourceType: type } = await resolveResource(
     resourceType,
     resourceId
   );
@@ -228,7 +233,7 @@ async function createBooking({
   }
   strikeService.assertNotSuspended(user, now);
 
-  if (rules.requiresApproval && !AccessRequest.findApprovedFor(user._id, zone._id)) {
+  if (rules.requiresApproval && !(await AccessRequest.findApprovedFor(user._id, zone._id))) {
     throw new ApiError(
       403,
       `${zone.name} requires librarian approval before booking`,
@@ -256,12 +261,10 @@ async function createBooking({
   const startIso = startDate.toISOString();
   const endIso = endDate.toISOString();
 
-  const activeCount = Booking.collection.count(
-    (b) =>
-      b.userId === user._id &&
-      Booking.ACTIVE_STATUSES.includes(b.status) &&
-      new Date(b.end) > now
-  );
+  const activeCount = await Booking.countForUser(user._id, {
+    status: { $in: Booking.ACTIVE_STATUSES },
+    end: { $gt: now.toISOString() },
+  });
   if (activeCount >= rules.maxActiveBookings) {
     throw new ApiError(
       429,
@@ -270,11 +273,11 @@ async function createBooking({
     );
   }
 
-  const seatClash = Booking.findOverlaps(resource._id, startIso, endIso);
+  const seatClash = await Booking.findOverlaps(resource._id, startIso, endIso);
   if (seatClash.length) {
     throw new ApiError(409, `${label} is already booked for this slot`, 'BOOKING_CONFLICT');
   }
-  const userClash = Booking.findUserOverlaps(user._id, type, startIso, endIso);
+  const userClash = await Booking.findUserOverlaps(user._id, type, startIso, endIso);
   if (userClash.length) {
     throw new ApiError(
       409,
@@ -287,7 +290,7 @@ async function createBooking({
     // Everything that depends on another write is re-checked here. The friendly
     // checks above can race between requests; these cannot.
     const { start: dayStart, end: dayEnd } = dayBoundsInZone(startDate, timeZone);
-    const used = bookedMinutesOnDay(user._id, dayStart, dayEnd, null);
+    const used = await bookedMinutesOnDay(user._id, dayStart, dayEnd, null);
     if (used + durationMins > rules.maxHoursPerDay * 60) {
       throw new ApiError(
         429,
@@ -297,7 +300,7 @@ async function createBooking({
         'RATE_LIMITED'
       );
     }
-    if (Booking.findUserOverlaps(user._id, type, startIso, endIso).length) {
+    if ((await Booking.findUserOverlaps(user._id, type, startIso, endIso)).length) {
       throw new ApiError(
         409,
         'You already hold an overlapping booking of this type',
@@ -306,14 +309,14 @@ async function createBooking({
     }
 
     const buckets = bucketsFor(startDate, endDate);
-    if (Booking.findOverlaps(resource._id, startIso, endIso).length) {
+    if ((await Booking.findOverlaps(resource._id, startIso, endIso)).length) {
       throw new ApiError(409, `${label} is already booked for this slot`, 'BOOKING_CONFLICT');
     }
-    if (BookingSlot.findClash(resource._id, buckets)) {
+    if (await BookingSlot.findClash(resource._id, buckets)) {
       throw new ApiError(409, `${label} is already booked for this slot`, 'BOOKING_CONFLICT');
     }
 
-    const created = Booking.create({
+    const created = await Booking.create({
       userId: user._id,
       userName: user.name,
       libraryId: library._id,
@@ -332,7 +335,9 @@ async function createBooking({
     });
 
     try {
-      BookingSlot.insertMany(
+      // The unique index on (resourceId, bucketStart) is the real lock: if a
+      // racing request won a bucket, this insert fails and we roll back.
+      await BookingSlot.insertMany(
         buckets.map((bucketStart) => ({
           resourceId: resource._id,
           resourceType: type,
@@ -341,8 +346,11 @@ async function createBooking({
         }))
       );
     } catch (err) {
-      Booking.update(created._id, { status: 'cancelled', cancelledAt: new Date().toISOString() });
-      BookingSlot.removeByBooking(created._id);
+      await Booking.update(created._id, {
+        status: 'cancelled',
+        cancelledAt: new Date().toISOString(),
+      });
+      await BookingSlot.removeByBooking(created._id);
       throw new ApiError(409, `${label} is already booked for this slot`, 'BOOKING_CONFLICT');
     }
 
@@ -351,9 +359,8 @@ async function createBooking({
 
   return decorate(booking);
 }
-
-function getBooking(bookingId, actor) {
-  const booking = Booking.findById(bookingId);
+async function getBooking(bookingId, actor) {
+  const booking = await Booking.findById(bookingId);
   if (!booking) throw new ApiError(404, 'Booking not found');
   const isStaff = ['librarian', 'admin'].includes(actor.role);
   if (booking.userId !== actor._id && !isStaff) {
@@ -362,8 +369,8 @@ function getBooking(bookingId, actor) {
   return decorate(booking);
 }
 
-function cancelBooking({ bookingId, actor, reason = '', now = new Date(), applyPolicy = true }) {
-  const booking = Booking.findById(bookingId);
+async function cancelBooking({ bookingId, actor, reason = '', now = new Date(), applyPolicy = true }) {
+  const booking = await Booking.findById(bookingId);
   if (!booking) throw new ApiError(404, 'Booking not found');
 
   const isStaff = ['librarian', 'admin'].includes(actor.role);
@@ -374,28 +381,28 @@ function cancelBooking({ bookingId, actor, reason = '', now = new Date(), applyP
     throw new ApiError(409, `This booking is already ${booking.status}`, 'BOOKING_CONFLICT');
   }
 
-  const { settings } = libraryContext();
+  const { settings } = await libraryContext();
   let lateCancel = false;
   if (applyPolicy && !isStaff && booking.status === 'booked') {
     const lateWindowMs = (settings.lateCancelMins ?? 30) * 60000;
     if (now.getTime() >= new Date(booking.start).getTime() - lateWindowMs) {
-      strikeService.applyStrike(booking.userId, { reason: 'late_cancel', bookingId, now });
+      await strikeService.applyStrike(booking.userId, { reason: 'late_cancel', bookingId, now });
       lateCancel = true;
     }
   }
 
-  const updated = Booking.update(bookingId, {
+  const updated = await Booking.update(bookingId, {
     status: 'cancelled',
     cancelledAt: now.toISOString(),
     cancelledBy: actor._id,
     cancelReason: reason || null,
   });
-  BookingSlot.removeByBooking(bookingId);
-  return { ...decorate(updated), lateCancel };
+  await BookingSlot.removeByBooking(bookingId);
+  return { ...(await decorate(updated)), lateCancel };
 }
 
-function checkInBooking({ bookingId, user, now = new Date() }) {
-  const booking = Booking.findById(bookingId);
+async function checkInBooking({ bookingId, user, now = new Date() }) {
+  const booking = await Booking.findById(bookingId);
   if (!booking) throw new ApiError(404, 'Booking not found');
   if (booking.userId !== user._id) {
     throw new ApiError(403, 'You can only check in to your own booking', 'FORBIDDEN');
@@ -415,7 +422,7 @@ function checkInBooking({ bookingId, user, now = new Date() }) {
     throw new ApiError(409, 'This booking has already ended', 'BOOKING_CONFLICT');
   }
 
-  const updated = Booking.update(bookingId, {
+  const updated = await Booking.update(bookingId, {
     status: 'checked_in',
     checkedInAt: now.toISOString(),
   });
@@ -423,7 +430,7 @@ function checkInBooking({ bookingId, user, now = new Date() }) {
 }
 
 async function extendBooking({ bookingId, user, newEnd, tzOffset: _tzOffset = 0, now = new Date() }) {
-  const booking = Booking.findById(bookingId);
+  const booking = await Booking.findById(bookingId);
   if (!booking) throw new ApiError(404, 'Booking not found');
 
   const isStaff = ['librarian', 'admin'].includes(user.role);
@@ -437,8 +444,8 @@ async function extendBooking({ bookingId, user, newEnd, tzOffset: _tzOffset = 0,
     throw new ApiError(409, 'This booking has already ended', 'BOOKING_CONFLICT');
   }
 
-  const { settings, timeZone } = libraryContext();
-  const { zone, label } = resolveResource(booking.resourceType, booking.resourceId);
+  const { settings, timeZone } = await libraryContext();
+  const { zone, label } = await resolveResource(booking.resourceType, booking.resourceId);
   const rules = resolveRules(settings, zone);
   strikeService.assertNotSuspended(user, now);
 
@@ -455,7 +462,7 @@ async function extendBooking({ bookingId, user, newEnd, tzOffset: _tzOffset = 0,
   }
 
   const { start: dayStart, end: dayEnd } = dayBoundsInZone(booking.start, timeZone);
-  const used = bookedMinutesOnDay(booking.userId, dayStart, dayEnd, booking._id);
+  const used = await bookedMinutesOnDay(booking.userId, dayStart, dayEnd, booking._id);
   if (used + durationMins > rules.maxHoursPerDay * 60) {
     throw new ApiError(
       429,
@@ -469,16 +476,16 @@ async function extendBooking({ bookingId, user, newEnd, tzOffset: _tzOffset = 0,
   const newBuckets = bucketsFor(booking.start, endIso);
 
   const updated = await withLock(async () => {
-    if (Booking.findOverlaps(booking.resourceId, booking.start, endIso, booking._id).length) {
+    if ((await Booking.findOverlaps(booking.resourceId, booking.start, endIso, booking._id)).length) {
       throw new ApiError(409, `${label} is already booked for that extension`, 'BOOKING_CONFLICT');
     }
-    if (BookingSlot.findClash(booking.resourceId, newBuckets, booking._id)) {
+    if (await BookingSlot.findClash(booking.resourceId, newBuckets, booking._id)) {
       throw new ApiError(409, `${label} is already booked for that extension`, 'BOOKING_CONFLICT');
     }
 
-    BookingSlot.removeByBooking(booking._id);
+    await BookingSlot.removeByBooking(booking._id);
     try {
-      BookingSlot.insertMany(
+      await BookingSlot.insertMany(
         newBuckets.map((bucketStart) => ({
           resourceId: booking.resourceId,
           resourceType: booking.resourceType,
@@ -487,7 +494,7 @@ async function extendBooking({ bookingId, user, newEnd, tzOffset: _tzOffset = 0,
         }))
       );
     } catch (err) {
-      BookingSlot.insertMany(
+      await BookingSlot.insertMany(
         oldBuckets.map((bucketStart) => ({
           resourceId: booking.resourceId,
           resourceType: booking.resourceType,
@@ -507,13 +514,12 @@ async function extendBooking({ bookingId, user, newEnd, tzOffset: _tzOffset = 0,
 
   return decorate(updated);
 }
-
 /**
  * Seat availability for one time window. The map renders from this, never from
  * a layout matrix, so Seat.x/y stays the single source of seat position.
  */
-function availability({ floorId, zoneId, start, end, user }) {
-  const { library } = libraryContext();
+async function availability({ floorId, zoneId, start, end, user }) {
+  const { library } = await libraryContext();
   const startDate = toDate(start, 'start');
   const endDate = toDate(end, 'end');
   if (endDate <= startDate) throw new ApiError(400, 'End time must be after start time');
@@ -521,21 +527,22 @@ function availability({ floorId, zoneId, start, end, user }) {
     throw new ApiError(400, 'Availability windows are limited to 12 hours');
   }
 
-  let seats = Seat.listByLibrary(library._id);
+  let seats = await Seat.listByLibrary(library._id);
   if (floorId) seats = seats.filter((s) => s.floorId === floorId);
   if (zoneId) seats = seats.filter((s) => s.zoneId === zoneId);
 
-  const ids = new Set(seats.map((s) => s._id));
   const startIso = startDate.toISOString();
   const endIso = endDate.toISOString();
+  const ids = seats.map((s) => s._id);
 
-  const overlapping = Booking.collection.find(
-    (b) =>
-      ids.has(b.resourceId) &&
-      Booking.ACTIVE_STATUSES.includes(b.status) &&
-      b.start < endIso &&
-      b.end > startIso
-  );
+  const overlapping = ids.length
+    ? await Booking.collection.find({
+        resourceId: { $in: ids },
+        status: { $in: Booking.ACTIVE_STATUSES },
+        start: { $lt: endIso },
+        end: { $gt: startIso },
+      })
+    : [];
   const bySeat = new Map(overlapping.map((b) => [b.resourceId, b]));
 
   return {
@@ -556,26 +563,44 @@ function availability({ floorId, zoneId, start, end, user }) {
       return {
         ...seat,
         status,
+        // Never leak somebody else's booking id to an anonymous caller.
         bookingId: booking && booking.userId === user?._id ? booking._id : null,
       };
     }),
   };
 }
 
-function listMine(userId, { status, limit = 50 } = {}) {
-  let rows = Booking.listByUser(userId);
-  if (status) rows = rows.filter((b) => b.status === status);
-  return rows.slice(0, limit).map(decorate);
+async function listMine(userId, { status, limit = 50 } = {}) {
+  const filter = { userId };
+  if (status) filter.status = status;
+  const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 200);
+  const rows = await Booking.collection.find(filter, {
+    sort: [{ start: -1 }],
+    limit: safeLimit,
+  });
+  return decorateAll(rows);
 }
 
-function adminList({ status, floorId, zoneId, userId, from, to, search, page = 1, limit = 25 } = {}) {
-  let rows = Booking.listAll();
-  if (status) rows = rows.filter((b) => b.status === status);
-  if (floorId) rows = rows.filter((b) => b.floorId === floorId);
-  if (zoneId) rows = rows.filter((b) => b.zoneId === zoneId);
-  if (userId) rows = rows.filter((b) => b.userId === userId);
-  if (from) rows = rows.filter((b) => b.end >= from);
-  if (to) rows = rows.filter((b) => b.start <= to);
+async function adminList({
+  status,
+  floorId,
+  zoneId,
+  userId,
+  from,
+  to,
+  search,
+  page = 1,
+  limit = 25,
+} = {}) {
+  const filter = {};
+  if (status) filter.status = status;
+  if (floorId) filter.floorId = floorId;
+  if (zoneId) filter.zoneId = zoneId;
+  if (userId) filter.userId = userId;
+  if (from) filter.end = { $gte: from };
+  if (to) filter.start = { $lte: to };
+
+  let rows = await Booking.collection.find(filter, { sort: [{ start: -1 }] });
   if (search) {
     const needle = search.toLowerCase();
     rows = rows.filter(
@@ -588,7 +613,7 @@ function adminList({ status, floorId, zoneId, userId, from, to, search, page = 1
   const total = rows.length;
   const safeLimit = Math.min(Math.max(Number(limit) || 25, 1), 100);
   const safePage = Math.max(Number(page) || 1, 1);
-  const items = rows.slice((safePage - 1) * safeLimit, safePage * safeLimit).map(decorate);
+  const items = await decorateAll(rows.slice((safePage - 1) * safeLimit, safePage * safeLimit));
 
   return {
     items,

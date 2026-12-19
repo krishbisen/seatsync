@@ -12,17 +12,28 @@ const DEFAULT_GRACE_MINUTES = 15;
  *  - booked + past (start + grace) with no check-in -> no_show + strike
  *  - any active booking past its end     -> completed
  * Expired suspensions are lifted in the same pass.
+ *
+ * Both transitions use a conditional update (status must still be the expected
+ * one), so two API instances can run the sweep at once without double-striking.
  */
-function runAutoRelease(now = new Date()) {
-  const library = Library.primary();
+async function runAutoRelease(now = new Date()) {
+  const library = await Library.primary();
   const libraryGrace = library?.settings?.graceMinutes ?? DEFAULT_GRACE_MINUTES;
   const results = { noShows: 0, completed: 0, suspensionsLifted: 0, releasedSlots: 0 };
 
-  const active = Booking.collection.find((b) => Booking.ACTIVE_STATUSES.includes(b.status));
+  const active = await Booking.listActive();
+  const zoneCache = new Map();
+  const graceFor = async (zoneId) => {
+    if (!zoneId) return libraryGrace;
+    if (!zoneCache.has(zoneId)) {
+      const zone = await Zone.findById(zoneId);
+      zoneCache.set(zoneId, zone?.rules?.graceMinutes ?? libraryGrace);
+    }
+    return zoneCache.get(zoneId);
+  };
 
   for (const booking of active) {
-    const zone = Zone.findById(booking.zoneId);
-    const grace = zone?.rules?.graceMinutes ?? libraryGrace;
+    const grace = await graceFor(booking.zoneId);
     const start = new Date(booking.start);
     const end = new Date(booking.end);
 
@@ -30,9 +41,13 @@ function runAutoRelease(now = new Date()) {
     // asleep past its end. Check this before the "completed" branch so a
     // suspended/restarted instance cannot launder a no-show into a completion.
     if (booking.status === 'booked' && !booking.checkedInAt && now.getTime() > start.getTime() + grace * 60 * 1000) {
-      Booking.update(booking._id, { status: 'no_show', noShowAt: now.toISOString() });
-      results.releasedSlots += BookingSlot.removeByBooking(booking._id);
-      strikeService.applyStrike(booking.userId, {
+      const updated = await Booking.updateIfStatus(booking._id, 'booked', {
+        status: 'no_show',
+        noShowAt: now.toISOString(),
+      });
+      if (!updated) continue; // another instance already handled this booking
+      results.releasedSlots += await BookingSlot.removeByBooking(booking._id);
+      await strikeService.applyStrike(booking.userId, {
         reason: 'no_show',
         bookingId: booking._id,
         now,
@@ -42,13 +57,17 @@ function runAutoRelease(now = new Date()) {
     }
 
     if (now.getTime() >= end.getTime()) {
-      Booking.update(booking._id, { status: 'completed', completedAt: now.toISOString() });
-      results.releasedSlots += BookingSlot.removeByBooking(booking._id);
+      const updated = await Booking.updateIfStatus(booking._id, booking.status, {
+        status: 'completed',
+        completedAt: now.toISOString(),
+      });
+      if (!updated) continue;
+      results.releasedSlots += await BookingSlot.removeByBooking(booking._id);
       results.completed += 1;
     }
   }
 
-  results.suspensionsLifted = strikeService.liftExpiredSuspensions(now);
+  results.suspensionsLifted = await strikeService.liftExpiredSuspensions(now);
   return results;
 }
 
@@ -56,9 +75,9 @@ let timer = null;
 
 function startAutoRelease() {
   if (timer) return timer;
-  timer = setInterval(() => {
+  timer = setInterval(async () => {
     try {
-      const result = runAutoRelease();
+      const result = await runAutoRelease();
       if (result.noShows || result.completed || result.suspensionsLifted) {
         console.log(
           `[autoRelease] no-shows=${result.noShows} completed=${result.completed} ` +

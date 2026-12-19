@@ -1,17 +1,19 @@
-const { getCollection } = require('../db/jsonStore');
+const { collection } = require('../db/store');
 
-const requests = getCollection('accessRequests');
+const requests = collection('accessRequests');
+
+const NEWEST_FIRST = [{ createdAt: -1 }];
 
 module.exports = {
   collection: requests,
   findById: (id) => requests.findById(id),
   findApprovedFor: (userId, zoneId) =>
-    requests.findOne((r) => r.userId === userId && r.zoneId === zoneId && r.status === 'approved'),
-  findPendingFor: (userId, zoneId) =>
-    requests.findOne((r) => r.userId === userId && r.zoneId === zoneId && r.status === 'pending'),
+    requests.findOne({ userId, zoneId, status: 'approved' }),
+  findPendingFor: (userId, zoneId) => requests.findOne({ userId, zoneId, status: 'pending' }),
   create: (doc) => requests.insert(doc),
   update: (id, patch) => requests.updateById(id, patch),
-  listByUser: (userId) => requests.find((r) => r.userId === userId),
-  listAll: () => requests.find().sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-  listPending: () => requests.find((r) => r.status === 'pending'),
+  listByUser: (userId) => requests.find({ userId }, { sort: NEWEST_FIRST }),
+  listAll: () => requests.find({}, { sort: NEWEST_FIRST }),
+  listByStatus: (status) => requests.find({ status }, { sort: NEWEST_FIRST }),
+  listPending: () => requests.find({ status: 'pending' }, { sort: NEWEST_FIRST }),
 };

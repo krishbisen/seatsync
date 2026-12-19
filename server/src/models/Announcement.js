@@ -1,26 +1,19 @@
-const { getCollection } = require('../db/jsonStore');
+const { collection } = require('../db/store');
 
-const announcements = getCollection('announcements');
+const announcements = collection('announcements');
+
+// Pinned first, then newest — identical ordering in both storage backends.
+const ORDER = [{ pinned: -1 }, { createdAt: -1 }];
 
 module.exports = {
   collection: announcements,
   findById: (id) => announcements.findById(id),
-  list: () =>
-    announcements
-      .find()
-      .sort(
-        (a, b) =>
-          Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
-          b.createdAt.localeCompare(a.createdAt)
-      ),
+  list: () => announcements.find({}, { sort: ORDER }),
   active: (now = new Date()) =>
-    announcements
-      .find((row) => !row.expiresAt || new Date(row.expiresAt) > now)
-      .sort(
-        (a, b) =>
-          Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
-          b.createdAt.localeCompare(a.createdAt)
-      ),
+    announcements.find(
+      { $or: [{ expiresAt: null }, { expiresAt: { $gt: now.toISOString() } }] },
+      { sort: ORDER }
+    ),
   create: (doc) => announcements.insert(doc),
   update: (id, patch) => announcements.updateById(id, patch),
   remove: (id) => announcements.deleteById(id),

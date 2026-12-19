@@ -1,4 +1,4 @@
-const store = require('../src/db/jsonStore');
+const store = require('../src/db/store');
 const Seat = require('../src/models/Seat');
 const Library = require('../src/models/Library');
 const User = require('../src/models/User');
@@ -13,7 +13,8 @@ const { dayBoundsInZone } = require('../src/utils/time');
 const DAY = 24 * 60 * 60 * 1000;
 
 async function freshLibrary() {
-  store.reset();
+  await store.connect();
+  await store.reset();
   await seedDatabase({ force: true });
   return Library.primary();
 }
@@ -26,16 +27,12 @@ function tomorrow(hour, minute = 0) {
 }
 
 /** Seats with no active booking right now, so tests never collide with seed data. */
-function seatsForBookings(count) {
-  const library = Library.primary();
-  const busy = new Set(
-    Booking.collection
-      .find((b) => Booking.ACTIVE_STATUSES.includes(b.status))
-      .map((b) => b.resourceId)
-  );
-  return Seat.listByLibrary(library._id)
-    .filter((s) => !s.isBlocked && !busy.has(s._id))
-    .slice(0, count);
+async function seatsForBookings(count) {
+  const library = await Library.primary();
+  const active = await Booking.listActive();
+  const busy = new Set(active.map((b) => b.resourceId));
+  const seats = await Seat.listByLibrary(library._id);
+  return seats.filter((s) => !s.isBlocked && !busy.has(s._id)).slice(0, count);
 }
 
 describe('booking rules (unit)', () => {
@@ -45,8 +42,8 @@ describe('booking rules (unit)', () => {
 
   beforeEach(async () => {
     library = await freshLibrary();
-    student = User.findByEmail('student@seatsync.dev');
-    seats = seatsForBookings(6);
+    student = await User.findByEmail('student@seatsync.dev');
+    seats = await seatsForBookings(6);
   });
 
   test('zone rules override library defaults', () => {
@@ -94,7 +91,6 @@ describe('booking rules (unit)', () => {
       })
     ).rejects.toMatchObject({ status: 400 });
   });
-
   test('rejects a partially overlapping booking on the same seat', async () => {
     const base = tomorrow(10);
     await bookingService.createBooking({
@@ -104,7 +100,7 @@ describe('booking rules (unit)', () => {
       end: new Date(base.getTime() + 60 * 60000).toISOString(),
     });
 
-    const otherStudent = User.findByEmail('student2@seatsync.dev');
+    const otherStudent = await User.findByEmail('student2@seatsync.dev');
     await expect(
       bookingService.createBooking({
         user: otherStudent,
@@ -124,7 +120,7 @@ describe('booking rules (unit)', () => {
       end: new Date(base.getTime() + 60 * 60000).toISOString(),
     });
 
-    bookingService.cancelBooking({ bookingId: booking._id, actor: student });
+    await bookingService.cancelBooking({ bookingId: booking._id, actor: student });
 
     const again = await bookingService.createBooking({
       user: student,
@@ -136,7 +132,7 @@ describe('booking rules (unit)', () => {
   });
 
   test('enforces the daily hour cap', async () => {
-    layoutService.updateLibrary({ settings: { maxHoursPerDay: 1 } });
+    await layoutService.updateLibrary({ settings: { maxHoursPerDay: 1 } });
     const base = tomorrow(9);
 
     await bookingService.createBooking({
@@ -157,7 +153,8 @@ describe('booking rules (unit)', () => {
   });
 
   test('refuses a blocked seat', async () => {
-    const blocked = Seat.listByLibrary(library._id).find((s) => s.isBlocked);
+    const all = await Seat.listByLibrary(library._id);
+    const blocked = all.find((s) => s.isBlocked);
     const start = tomorrow(15);
     await expect(
       bookingService.createBooking({
@@ -178,8 +175,8 @@ describe('booking rules (unit)', () => {
       end: new Date(base.getTime() + 60 * 60000).toISOString(),
     });
 
-    const otherStudent = User.findByEmail('student2@seatsync.dev');
-    const view = bookingService.availability({
+    const otherStudent = await User.findByEmail('student2@seatsync.dev');
+    const view = await bookingService.availability({
       floorId: seats[0].floorId,
       start: base.toISOString(),
       end: new Date(base.getTime() + 60 * 60000).toISOString(),
@@ -204,24 +201,24 @@ describe('booking rules (unit)', () => {
       now: new Date(start.getTime() - 10 * 60000),
     });
 
-    const result = runAutoRelease(new Date(start.getTime() + 60 * 60000));
+    const result = await runAutoRelease(new Date(start.getTime() + 60 * 60000));
     expect(result.noShows).toBeGreaterThanOrEqual(1);
 
-    const updated = Booking.findById(booking._id);
+    const updated = await Booking.findById(booking._id);
     expect(updated.status).toBe('no_show');
 
-    const after = User.findById(student._id);
+    const after = await User.findById(student._id);
     expect(after.strikes.length).toBeGreaterThanOrEqual(1);
   });
 
   test('three strikes suspend the member', async () => {
     for (let i = 0; i < 3; i += 1) {
-      strikeService.applyStrike(student._id, {
+      await strikeService.applyStrike(student._id, {
         reason: 'no_show',
         now: new Date(Date.now() + i * 1000),
       });
     }
-    const updated = User.findById(student._id);
+    const updated = await User.findById(student._id);
     expect(updated.suspendedUntil).toBeTruthy();
     expect(new Date(updated.suspendedUntil).getTime()).toBeGreaterThan(Date.now() + DAY / 2);
   });

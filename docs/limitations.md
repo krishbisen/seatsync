@@ -3,26 +3,28 @@
 A deliberate list: current behaviour, why, and the upgrade path. Items fixed in this pass are
 recorded in the commit history, not here.
 
-## 1. Persistence is a JSON store, not MongoDB
+## 1. Persistence runs on MongoDB Atlas, with a JSON fallback
 
-`server/src/db/jsonStore.js` keeps documents in memory and flushes JSON files atomically. Safe for a
-single Node process.
+`DATA_STORE=mongo` (the default when `MONGO_URI` is set) uses MongoDB through Mongoose. `DATA_STORE=json`
+keeps documents in `server/data/*.json` for offline work and CI. Both go through
+`server/src/db/store.js` and share the query filters and unique constraints in `db/schema.js`.
 
-- **Why:** no MongoDB in this environment.
-- **Risk:** a second API replica would have its own copy; a corrupt file is backed up and (outside
-  production) replaced, so production should not run on this adapter.
-- **Upgrade:** the repository layer is Mongoose-shaped, but the migration is not a one-file change —
-  every model call must become async. Steps are in the README.
+- **Why:** the deployment target is Atlas M0; the JSON store keeps the app usable without a database.
+- **Risk:** the JSON adapter assumes one Node process and is not meant for production.
+- **Mitigation:** CI runs the same tests on the JSON backend, and the Mongo path is verified by seeding
+  and booking against the live cluster (including a direct duplicate-insert probe that returns E11000).
 
-## 2. Concurrency protection is a process lock
+## 2. Cross-instance safety comes from unique indexes, not a transaction
 
-Bookings expand into 15-minute buckets written inside `withLock()`, and `BookingSlot.insertMany`
-enforces uniqueness before writing. Two simultaneous requests for one seat produce exactly one
-booking (tested).
+Bookings expand into 15-minute buckets. `bookingSlots` has a **unique index on
+`{ resourceId, bucketStart }`**, so `insertMany` fails with `E11000` when two requests race and the
+loser's booking row is rolled back to `cancelled`.
 
-- **Risk:** multiple API instances would not share the lock.
-- **Upgrade:** unique index on `{ resourceId, bucketStart }` inside a Mongo transaction, plus a
-  `{ userId, resourceType, bucketStart }` index for the per-user overlap rule.
+- **What is still per-process:** the friendly pre-checks (daily cap, per-user overlap) and
+  `withLock()` only serialise within one instance. Mongo removes no-op locking, so two instances rely
+  on the index plus the conditional status update in `autoRelease`.
+- **Upgrade:** wrap create/extend in a MongoDB transaction on the replica set (Atlas supports it) and
+  add a unique `{ userId, resourceType, bucketStart }` collection for the per-user rule.
 
 ## 3. Check-in has no presence proof
 
@@ -65,7 +67,7 @@ A member in another timezone would see the window shifted.
 
 ## 9. Client tests are missing
 
-34 backend tests cover the rules, API contracts and the concurrency race. The React UI is verified by
+37 backend tests cover the rules, API contracts and the concurrency race. The React UI is verified by
 a production build and manual QA; there are no component tests yet.
 
 ## 10. Demo mode still exists in development

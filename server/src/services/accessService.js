@@ -3,16 +3,16 @@ const Zone = require('../models/Zone');
 const Floor = require('../models/Floor');
 const ApiError = require('../utils/ApiError');
 
-function requestAccess({ user, zoneId, reason = '' }) {
-  const zone = Zone.findById(zoneId);
+async function requestAccess({ user, zoneId, reason = '' }) {
+  const zone = await Zone.findById(zoneId);
   if (!zone) throw new ApiError(404, 'Zone not found');
   if (!zone.rules?.requiresApproval) {
     throw new ApiError(400, 'This zone does not require approval');
   }
-  if (AccessRequest.findApprovedFor(user._id, zoneId)) {
+  if (await AccessRequest.findApprovedFor(user._id, zoneId)) {
     throw new ApiError(409, 'You already have access to this zone', 'BOOKING_CONFLICT');
   }
-  if (AccessRequest.findPendingFor(user._id, zoneId)) {
+  if (await AccessRequest.findPendingFor(user._id, zoneId)) {
     throw new ApiError(409, 'Your request is already waiting for review', 'BOOKING_CONFLICT');
   }
 
@@ -32,26 +32,29 @@ function requestAccess({ user, zoneId, reason = '' }) {
   });
 }
 
-function listMine(userId) {
-  return AccessRequest.listByUser(userId).map((request) => ({
-    ...request,
-    floorName: Floor.findById(request.floorId)?.name || null,
-  }));
+/** Attach the floor name so the approvals table reads properly. */
+async function withFloorNames(rows) {
+  if (!rows.length) return [];
+  const floorIds = [...new Set(rows.map((row) => row.floorId).filter(Boolean))];
+  const floors = await Promise.all(floorIds.map((id) => Floor.findById(id)));
+  const names = new Map(floors.filter(Boolean).map((floor) => [floor._id, floor.name]));
+  return rows.map((row) => ({ ...row, floorName: names.get(row.floorId) || null }));
 }
 
-function adminList({ status } = {}) {
-  const rows = status ? AccessRequest.collection.find((r) => r.status === status) : AccessRequest.listAll();
-  return rows.map((request) => ({
-    ...request,
-    floorName: Floor.findById(request.floorId)?.name || null,
-  }));
+async function listMine(userId) {
+  return withFloorNames(await AccessRequest.listByUser(userId));
 }
 
-function decide({ requestId, actor, status, note = '' }) {
+async function adminList({ status } = {}) {
+  const rows = status ? await AccessRequest.listByStatus(status) : await AccessRequest.listAll();
+  return withFloorNames(rows);
+}
+
+async function decide({ requestId, actor, status, note = '' }) {
   if (!['approved', 'rejected'].includes(status)) {
     throw new ApiError(400, 'Decision must be approved or rejected');
   }
-  const request = AccessRequest.findById(requestId);
+  const request = await AccessRequest.findById(requestId);
   if (!request) throw new ApiError(404, 'Access request not found');
   if (request.status !== 'pending') {
     throw new ApiError(409, `This request was already ${request.status}`, 'BOOKING_CONFLICT');

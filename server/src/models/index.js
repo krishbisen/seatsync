@@ -9,4 +9,5 @@ module.exports = {
   BookingSlot: require('./BookingSlot'),
   AccessRequest: require('./AccessRequest'),
   AuditLog: require('./AuditLog'),
+  Announcement: require('./Announcement'),
 };

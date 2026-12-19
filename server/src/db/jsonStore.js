@@ -1,32 +1,20 @@
 /**
- * JSON file store.
+ * JSON file store — the offline half of the data layer.
  *
- * This module is the only place that touches persistence. It exposes the same
- * shape a Mongoose model would (find / findOne / findById / insert / update /
- * remove), so swapping this adapter for MongoDB later is a single-module change:
- * every model in src/models is written against these helpers, never against fs.
+ * It implements exactly the same interface as db/mongoStore.js (see db/store.js
+ * for the contract), including Mongo-style query filters and the unique
+ * constraints declared in db/schema.js. That is what lets the Jest suite run
+ * without a database while the deployed API talks to MongoDB.
  *
- * Writes are kept in memory and flushed to disk through a serialized queue, so a
+ * Writes are applied in memory, then flushed through a serialized queue, so a
  * read-modify-write sequence can be made atomic inside withLock().
  */
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const env = require('../config/env');
-
-const COLLECTIONS = [
-  'users',
-  'libraries',
-  'floors',
-  'zones',
-  'seats',
-  'rooms',
-  'bookings',
-  'bookingSlots',
-  'accessRequests',
-  'auditLogs',
-  'announcements',
-];
+const { matches, applyOptions } = require('./filters');
+const { COLLECTIONS, UNIQUE, shouldCheckUnique } = require('./schema');
 
 const state = { ready: false, data: {} };
 const instances = new Map();
@@ -35,6 +23,7 @@ let lockChain = Promise.resolve();
 
 const clone = (value) => (value == null ? value : JSON.parse(JSON.stringify(value)));
 const fileFor = (name) => path.join(env.dataDir, `${name}.json`);
+const newId = () => crypto.randomBytes(12).toString('hex');
 
 function sleepSync(ms) {
   // Sync backoff without burning CPU the way a busy loop does.
@@ -110,10 +99,19 @@ function init() {
 }
 
 /** Drop the in-memory cache. Used by tests after swapping DATA_DIR. */
-function reset() {
+async function reset() {
   state.ready = false;
   state.data = {};
-  return init();
+  init();
+}
+
+async function connect() {
+  init();
+  return { backend: 'json', location: env.dataDir };
+}
+
+async function disconnect() {
+  await writeChain;
 }
 
 /** Resolve once every pending disk write has completed. */
@@ -129,10 +127,20 @@ function withLock(task) {
   return run;
 }
 
+function duplicateKeyError(name, fields, doc) {
+  const values = fields.map((field) => doc[field]).join(', ');
+  const err = new Error(`Duplicate key on ${name} (${fields.join(' + ')}): ${values}`);
+  err.code = 11000;
+  err.keyPattern = fields.reduce((acc, field) => {
+    acc[field] = 1;
+    return acc;
+  }, {});
+  return err;
+}
+
 class Collection {
   constructor(name) {
     this.name = name;
-    this.indexes = [];
   }
 
   get rows() {
@@ -140,66 +148,93 @@ class Collection {
     return state.data[this.name];
   }
 
-  all() {
+  /** Fail when the document would violate one of the declared constraints. */
+  assertUnique(doc, ignoreId) {
+    for (const fields of UNIQUE[this.name] || []) {
+      if (!shouldCheckUnique(doc, fields)) continue;
+      const clash = this.rows.find(
+        (row) => row._id !== ignoreId && fields.every((field) => row[field] === doc[field])
+      );
+      if (clash) throw duplicateKeyError(this.name, fields, doc);
+    }
+  }
+
+  async all() {
     return clone(this.rows);
   }
 
-  find(predicate = () => true) {
-    return clone(this.rows.filter(predicate));
+  async find(filter = {}, options = {}) {
+    const rows = this.rows.filter((row) => matches(row, filter));
+    return clone(applyOptions(rows, options));
   }
 
-  findOne(predicate) {
-    const row = this.rows.find(predicate);
-    return clone(row || null);
+  async findOne(filter = {}, options = {}) {
+    const rows = this.rows.filter((row) => matches(row, filter));
+    const [first] = applyOptions(rows, { ...options, limit: 1 });
+    return clone(first || null);
   }
 
-  findById(id) {
-    return this.findOne((row) => row._id === id);
+  async findById(id) {
+    if (id == null) return null;
+    return clone(this.rows.find((row) => row._id === id) || null);
   }
 
-  count(predicate) {
-    return predicate ? this.rows.filter(predicate).length : this.rows.length;
+  async count(filter = {}) {
+    return this.rows.filter((row) => matches(row, filter)).length;
   }
 
-  insert(doc) {
+  async insert(doc) {
+    const [row] = await this.insertMany([doc]);
+    return row;
+  }
+
+  async insertMany(docs) {
     const now = new Date().toISOString();
-    const row = {
-      _id: doc._id || crypto.randomBytes(12).toString('hex'),
+    const prepared = docs.map((doc) => ({
+      _id: doc._id || newId(),
       ...clone(doc),
       createdAt: doc.createdAt || now,
-      updatedAt: now,
-    };
-    this.rows.push(row);
-    flushCollection(this.name);
-    return clone(row);
-  }
+      updatedAt: doc.updatedAt || now,
+    }));
 
-  insertMany(docs) {
-    const inserted = docs.map((doc) => {
-      const now = new Date().toISOString();
-      const row = {
-        _id: doc._id || crypto.randomBytes(12).toString('hex'),
-        ...clone(doc),
-        createdAt: doc.createdAt || now,
-        updatedAt: now,
-      };
-      this.rows.push(row);
-      return row;
-    });
-    flushCollection(this.name);
+    // Insert one at a time so a constraint failure leaves nothing half-written.
+    const inserted = [];
+    try {
+      for (const row of prepared) {
+        this.assertUnique(row);
+        this.rows.push(row);
+        inserted.push(row);
+      }
+    } catch (err) {
+      for (const row of inserted) {
+        const index = this.rows.indexOf(row);
+        if (index !== -1) this.rows.splice(index, 1);
+      }
+      throw err;
+    }
+
+    if (inserted.length) flushCollection(this.name);
     return clone(inserted);
   }
 
-  updateById(id, patch) {
+  async updateById(id, patch) {
     const rows = this.rows;
     const index = rows.findIndex((row) => row._id === id);
     if (index === -1) return null;
-    rows[index] = { ...rows[index], ...clone(patch), updatedAt: new Date().toISOString() };
+    const next = { ...rows[index], ...clone(patch), updatedAt: new Date().toISOString() };
+    this.assertUnique(next, id);
+    rows[index] = next;
     flushCollection(this.name);
-    return clone(rows[index]);
+    return clone(next);
   }
 
-  deleteById(id) {
+  async updateOne(filter, patch) {
+    const row = this.rows.find((candidate) => matches(candidate, filter));
+    if (!row) return null;
+    return this.updateById(row._id, patch);
+  }
+
+  async deleteById(id) {
     const rows = this.rows;
     const index = rows.findIndex((row) => row._id === id);
     if (index === -1) return false;
@@ -208,11 +243,11 @@ class Collection {
     return true;
   }
 
-  deleteWhere(predicate) {
+  async deleteWhere(filter = {}) {
     const rows = this.rows;
     let removed = 0;
     for (let i = rows.length - 1; i >= 0; i -= 1) {
-      if (predicate(rows[i])) {
+      if (matches(rows[i], filter)) {
         rows.splice(i, 1);
         removed += 1;
       }
@@ -221,7 +256,7 @@ class Collection {
     return removed;
   }
 
-  replaceAll(docs) {
+  async replaceAll(docs) {
     state.data[this.name] = clone(docs);
     flushCollection(this.name);
     return this.all();
@@ -235,8 +270,11 @@ function getCollection(name) {
 }
 
 module.exports = {
-  COLLECTIONS,
+  backend: 'json',
+  collections: COLLECTIONS,
   getCollection,
+  connect,
+  disconnect,
   init,
   reset,
   flush,
