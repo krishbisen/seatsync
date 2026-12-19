@@ -19,7 +19,7 @@ beforeAll(async () => {
  * createBooking exactly one request must win and the other must get a 409.
  */
 test('two simultaneous requests for one seat produce exactly one booking', async () => {
-  const range = isoRange(14, 60);
+  const range = isoRange(9, 60);
 
   const [a, b] = await Promise.all([
     request(app).post('/api/bookings').set(auth(token)).send({ resourceId: seat._id, ...range }),
@@ -37,7 +37,7 @@ test('two simultaneous requests for one seat produce exactly one booking', async
 });
 
 test('adjacent slots after an existing booking are allowed', async () => {
-  const base = isoRange(17, 60);
+  const base = isoRange(11, 60);
   const second = {
     start: base.end,
     end: new Date(new Date(base.end).getTime() + 60 * 60000).toISOString(),

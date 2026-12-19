@@ -8,6 +8,7 @@ const bookingService = require('../src/services/bookingService');
 const strikeService = require('../src/services/strikeService');
 const { runAutoRelease } = require('../src/jobs/autoRelease');
 const { seedDatabase } = require('../src/seed/seed');
+const { dayBoundsInZone } = require('../src/utils/time');
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -192,16 +193,18 @@ describe('booking rules (unit)', () => {
   });
 
   test('auto-release marks a no-show and issues a strike', async () => {
-    const start = new Date(Date.now() - 60 * 60000);
+    const { start: localMidnight } = dayBoundsInZone(new Date(), 'Asia/Kolkata');
+    // Tomorrow 10:00 IST, aligned and inside the seeded 07:00-23:00 hours.
+    const start = new Date(localMidnight.getTime() + 24 * 3600000 + 10 * 3600000);
     const booking = await bookingService.createBooking({
       user: student,
       resourceId: seats[0]._id,
       start: start.toISOString(),
       end: new Date(start.getTime() + 120 * 60000).toISOString(),
-      now: new Date(Date.now() - 2 * 3600000),
+      now: new Date(start.getTime() - 10 * 60000),
     });
 
-    const result = runAutoRelease(new Date());
+    const result = runAutoRelease(new Date(start.getTime() + 60 * 60000));
     expect(result.noShows).toBeGreaterThanOrEqual(1);
 
     const updated = Booking.findById(booking._id);

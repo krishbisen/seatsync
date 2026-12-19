@@ -36,6 +36,11 @@ let lockChain = Promise.resolve();
 const clone = (value) => (value == null ? value : JSON.parse(JSON.stringify(value)));
 const fileFor = (name) => path.join(env.dataDir, `${name}.json`);
 
+function sleepSync(ms) {
+  // Sync backoff without burning CPU the way a busy loop does.
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
 function writeAtomic(target, contents) {
   const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
   fs.writeFileSync(tmp, contents);
@@ -58,18 +63,19 @@ function writeAtomic(target, contents) {
         }
         return;
       }
-      // Synchronous short backoff — writes are already serialized.
-      const until = Date.now() + 25 * (attempt + 1);
-      while (Date.now() < until) {
-        /* spin */
-      }
+      sleepSync(25 * (attempt + 1));
     }
   }
 }
 
 function flushCollection(name) {
+  // A failed write must never poison the queue for every later write.
   writeChain = writeChain.then(() => {
-    writeAtomic(fileFor(name), `${JSON.stringify(state.data[name], null, 2)}\n`);
+    try {
+      writeAtomic(fileFor(name), `${JSON.stringify(state.data[name], null, 2)}\n`);
+    } catch (err) {
+      console.error(`[jsonStore] failed to persist ${name}:`, err.message);
+    }
   });
   return writeChain;
 }
@@ -81,10 +87,17 @@ function init() {
     const file = fileFor(name);
     let rows = [];
     if (fs.existsSync(file)) {
+      const raw = fs.readFileSync(file, 'utf8');
       try {
-        rows = JSON.parse(fs.readFileSync(file, 'utf8'));
+        rows = raw.trim() ? JSON.parse(raw) : [];
       } catch (err) {
-        console.warn(`[jsonStore] ${name}.json is not valid JSON, starting empty`);
+        const backup = `${file}.corrupt-${Date.now()}`;
+        fs.copyFileSync(file, backup);
+        const message =
+          `[jsonStore] ${name}.json is not valid JSON. Original kept at ${backup}. ` +
+          'Refusing to overwrite it silently.';
+        if (env.isProduction) throw new Error(message);
+        console.warn(message);
         rows = [];
       }
     } else {

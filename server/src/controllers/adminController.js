@@ -41,7 +41,15 @@ const members = asyncHandler((req, res) => {
 const suspendMember = asyncHandler((req, res) => {
   const target = User.findById(req.params.id);
   if (!target) throw new ApiError(404, 'Member not found');
-  if (target.role === 'admin') throw new ApiError(403, 'Admins cannot be suspended', 'FORBIDDEN');
+  if (target._id === req.user._id) {
+    throw new ApiError(403, 'You cannot suspend your own account', 'FORBIDDEN');
+  }
+  if (target.role === 'admin') {
+    throw new ApiError(403, 'Admin accounts cannot be suspended', 'FORBIDDEN');
+  }
+  if (req.user.role === 'librarian' && target.role !== 'student') {
+    throw new ApiError(403, 'Only an admin can suspend staff accounts', 'FORBIDDEN');
+  }
 
   const suspendedUntil = new Date(Date.now() + req.body.hours * 3600000).toISOString();
   const updated = User.update(target._id, { suspendedUntil });
@@ -52,6 +60,9 @@ const suspendMember = asyncHandler((req, res) => {
 const unsuspendMember = asyncHandler((req, res) => {
   const target = User.findById(req.params.id);
   if (!target) throw new ApiError(404, 'Member not found');
+  if (req.user.role === 'librarian' && target.role !== 'student') {
+    throw new ApiError(403, 'Only an admin can reinstate staff accounts', 'FORBIDDEN');
+  }
 
   const updated = User.update(target._id, { suspendedUntil: null, strikes: [] });
   audit(req, 'member.unsuspend', target._id);

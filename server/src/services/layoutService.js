@@ -37,20 +37,35 @@ function getLibrary() {
 
 function updateLibrary(patch) {
   const library = primaryLibrary();
+  const openHours = { ...library.openHours, ...(patch.openHours || {}) };
+  const settingsPatch = patch.settings || {};
+
   const next = {
     name: patch.name ?? library.name,
     address: patch.address ?? library.address,
-    openHours: { ...library.openHours, ...(patch.openHours || {}) },
+    timezone: patch.timezone ?? library.timezone,
+    openHours,
     settings: {
       ...library.settings,
-      ...(patch.settings || {}),
+      ...settingsPatch,
+      // Keep the engine's copy of open hours in sync with the library document.
+      openHours,
       examMode: {
         ...(library.settings?.examMode || {}),
-        ...(patch.settings?.examMode || {}),
+        ...(settingsPatch.examMode || {}),
       },
     },
   };
-  return Library.update(library._id, next);
+
+  const updated = Library.update(library._id, next);
+  // The timezone is validated at the edge; a bad one must never reach Intl.
+  try {
+    new Intl.DateTimeFormat('en-GB', { timeZone: updated.timezone || 'Asia/Kolkata' });
+  } catch (err) {
+    Library.update(library._id, { timezone: library.timezone });
+    throw new ApiError(400, 'Unknown timezone');
+  }
+  return updated;
 }
 
 function listFloors() {
@@ -118,6 +133,21 @@ function listZones(floorId) {
 }
 
 function normaliseZonePayload(payload, libraryId, floorId) {
+  // Only store what the librarian actually set. Stamping the full default set
+  // here would freeze library-level rules out of every new zone.
+  const rules = {};
+  const source = payload.rules || {};
+  for (const key of [
+    'maxDurationMins',
+    'minDurationMins',
+    'requiresApproval',
+    'allowedRoles',
+    'openHours',
+    'graceMinutes',
+  ]) {
+    if (source[key] !== undefined) rules[key] = source[key];
+  }
+
   return {
     libraryId,
     floorId: payload.floorId || floorId,
@@ -126,7 +156,7 @@ function normaliseZonePayload(payload, libraryId, floorId) {
     color: payload.color || '#38bdf8',
     bookingMode: BOOKING_MODES.includes(payload.bookingMode) ? payload.bookingMode : 'seat',
     capacity: payload.capacity ?? null,
-    rules: { ...DEFAULT_RULES, ...(payload.rules || {}) },
+    rules,
   };
 }
 
@@ -304,7 +334,9 @@ function saveLayout(floorId, payload) {
   const zoneIds = new Set(Zone.listByFloor(floorId).map((z) => z._id));
   const existing = Seat.listByFloor(floorId);
   const byLabel = new Map(existing.map((s) => [s.label, s]));
+  const byId = new Map(existing.map((s) => [s._id, s]));
   const seenLabels = new Set();
+  const matchedIds = new Set();
   const cells = new Set();
   const result = { created: 0, updated: 0, skipped: [] };
 
@@ -330,6 +362,7 @@ function saveLayout(floorId, payload) {
     cells.add(cellKey);
 
     const patch = {
+      label,
       x: incoming.x,
       y: incoming.y,
       zoneId: incoming.zoneId,
@@ -337,17 +370,20 @@ function saveLayout(floorId, payload) {
       features: incoming.features || [],
     };
 
-    if (byLabel.has(label)) {
-      Seat.update(byLabel.get(label)._id, patch);
+    // Prefer the stable id so renaming a seat keeps its booking history.
+    const existingSeat = byId.get(incoming.id || incoming._id) || byLabel.get(label);
+    if (existingSeat) {
+      Seat.update(existingSeat._id, patch);
+      matchedIds.add(existingSeat._id);
       result.updated += 1;
     } else {
-      Seat.create({ libraryId: floor.libraryId, floorId: floor._id, label, rotation: 0, ...patch });
+      Seat.create({ libraryId: floor.libraryId, floorId: floor._id, rotation: 0, ...patch });
       result.created += 1;
     }
   }
 
   for (const seat of existing) {
-    if (seenLabels.has(seat.label)) continue;
+    if (matchedIds.has(seat._id) || seenLabels.has(seat.label)) continue;
     const active = Booking.collection.find(
       (b) => b.resourceId === seat._id && Booking.ACTIVE_STATUSES.includes(b.status)
     );

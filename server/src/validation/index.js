@@ -32,25 +32,32 @@ const floorSchema = z.object({
 
 const floorUpdateSchema = floorSchema.partial();
 
+const cellSchema = z.object({
+  x: z.coerce.number().int().min(0).max(29),
+  y: z.coerce.number().int().min(0).max(29),
+  h: z.coerce.number().int().min(1).max(30).optional(),
+});
+
 const layoutSchema = z.object({
   gridRows: z.coerce.number().int().min(1).max(30),
   gridCols: z.coerce.number().int().min(1).max(30),
   layout: z
     .object({
-      tables: z.array(z.any()).optional(),
-      walls: z.array(z.any()).optional(),
-      doors: z.array(z.any()).optional(),
+      tables: z.array(cellSchema).max(400).optional(),
+      walls: z.array(cellSchema).max(400).optional(),
+      doors: z.array(cellSchema).max(100).optional(),
     })
     .optional(),
   seats: z
     .array(
       z.object({
+        id: z.string().min(6).optional(),
         label: z.string().trim().min(1).max(20),
         x: z.coerce.number().int().min(0),
         y: z.coerce.number().int().min(0),
         zoneId: objectId,
         isBlocked: z.coerce.boolean().optional(),
-        features: z.array(z.string()).optional(),
+        features: z.array(z.string().max(20)).max(10).optional(),
       })
     )
     .default([]),
@@ -142,6 +149,7 @@ const availabilityQuerySchema = z.object({
 const settingsSchema = z.object({
   name: z.string().trim().min(2).max(80).optional(),
   address: z.string().trim().max(200).optional(),
+  timezone: z.string().trim().min(3).max(64).optional(),
   openHours: openHours.optional(),
   settings: z
     .object({
@@ -152,6 +160,9 @@ const settingsSchema = z.object({
       strikeLimit: z.coerce.number().int().min(1).max(10).optional(),
       suspensionHours: z.coerce.number().int().min(1).max(720).optional(),
       strikeWindowDays: z.coerce.number().int().min(1).max(365).optional(),
+      maxAdvanceDays: z.coerce.number().int().min(1).max(365).optional(),
+      maxActiveBookings: z.coerce.number().int().min(1).max(20).optional(),
+      lateCancelMins: z.coerce.number().int().min(0).max(240).optional(),
       openHours: openHours.optional(),
       examMode: z
         .object({
@@ -165,6 +176,16 @@ const settingsSchema = z.object({
 });
 
 const suspendSchema = z.object({ hours: z.coerce.number().int().min(1).max(720).default(24) });
+
+const accessRequestSchema = z.object({
+  zoneId: objectId,
+  reason: z.string().trim().max(300).optional(),
+});
+
+const accessDecisionSchema = z.object({
+  status: z.enum(['approved', 'rejected']),
+  note: z.string().trim().max(300).optional(),
+});
 
 module.exports = {
   registerSchema,
@@ -183,4 +204,6 @@ module.exports = {
   availabilityQuerySchema,
   settingsSchema,
   suspendSchema,
+  accessRequestSchema,
+  accessDecisionSchema,
 };

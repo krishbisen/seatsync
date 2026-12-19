@@ -98,6 +98,7 @@ async function seedDatabase({ force = false } = {}) {
     Library.collection.insert({
       name: 'Frigga Central Library',
       address: 'MG Road, Bengaluru 560001',
+      timezone: 'Asia/Kolkata',
       openHours: { open: '07:00', close: '23:00' },
       settings: {
         maxHoursPerDay: 6,
@@ -107,6 +108,9 @@ async function seedDatabase({ force = false } = {}) {
         strikeLimit: 3,
         suspensionHours: 24,
         strikeWindowDays: 30,
+        maxAdvanceDays: 14,
+        maxActiveBookings: 3,
+        lateCancelMins: 30,
         openHours: { open: '07:00', close: '23:00' },
         examMode: { enabled: false, maxDurationMins: 60, maxHoursPerDay: 2 },
       },

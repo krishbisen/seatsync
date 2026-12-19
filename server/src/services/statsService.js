@@ -3,9 +3,20 @@ const Zone = require('../models/Zone');
 const Seat = require('../models/Seat');
 const Booking = require('../models/Booking');
 const User = require('../models/User');
-const { MINUTE, startOfUtcDay, minutesBetween, parseTimeToMinutes } = require('../utils/time');
+const env = require('../config/env');
+const {
+  MINUTE,
+  minutesBetween,
+  parseTimeToMinutes,
+  dayBoundsInZone,
+  minutesOfDayInZone,
+} = require('../utils/time');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+function libraryZone(library) {
+  return library.timezone || env.defaultTimezone;
+}
 
 function openMinutes(library) {
   const open = parseTimeToMinutes(library.openHours?.open || '08:00') ?? 480;
@@ -31,6 +42,7 @@ function overview(now = new Date()) {
 
   const seats = Seat.listByLibrary(library._id);
   const zones = Zone.listByLibrary(library._id);
+  const timeZone = libraryZone(library);
   const bookings = Booking.collection.find();
   const active = bookings.filter(
     (b) =>
@@ -39,15 +51,15 @@ function overview(now = new Date()) {
       new Date(b.end) > now
   );
 
-  const todayStart = startOfUtcDay(now);
-  const todayEnd = new Date(todayStart.getTime() + DAY_MS);
+  const todayStart = dayBoundsInZone(now, timeZone).start;
+  const todayEnd = dayBoundsInZone(now, timeZone).end;
   const todays = bookingsInWindow(bookings, todayStart, todayEnd);
   const todayCreated = bookings.filter((b) => new Date(b.createdAt) >= todayStart);
 
   const last7 = [];
   for (let i = 6; i >= 0; i -= 1) {
-    const start = new Date(todayStart.getTime() - i * DAY_MS);
-    const end = new Date(start.getTime() + DAY_MS);
+    const day = new Date(todayStart.getTime() - i * DAY_MS);
+    const { start, end } = dayBoundsInZone(day, timeZone);
     const rows = bookingsInWindow(bookings, start, end).filter((b) =>
       ['booked', 'checked_in', 'completed', 'no_show'].includes(b.status)
     );
@@ -67,9 +79,7 @@ function overview(now = new Date()) {
     .map((zone) => {
       const zoneSeats = seats.filter((s) => s.zoneId === zone._id);
       const zoneBookings = bookings.filter(
-        (b) =>
-          b.zoneId === zone._id &&
-          new Date(b.start) >= new Date(todayStart.getTime() - 6 * DAY_MS)
+        (b) => b.zoneId === zone._id && new Date(b.start) >= new Date(todayStart.getTime() - 6 * DAY_MS)
       );
       return {
         zoneId: zone._id,
@@ -111,12 +121,13 @@ function reports(now = new Date()) {
   const bookings = Booking.collection.find();
   const seats = Seat.listByLibrary(library._id);
   const zones = Zone.listByLibrary(library._id);
-  const todayStart = startOfUtcDay(now);
+  const timeZone = libraryZone(library);
+  const todayStart = dayBoundsInZone(now, timeZone).start;
 
   const daily = [];
   for (let i = 6; i >= 0; i -= 1) {
-    const start = new Date(todayStart.getTime() - i * DAY_MS);
-    const end = new Date(start.getTime() + DAY_MS);
+    const day = new Date(todayStart.getTime() - i * DAY_MS);
+    const { start, end } = dayBoundsInZone(day, timeZone);
     const rows = bookingsInWindow(bookings, start, end);
     daily.push({
       date: start.toISOString().slice(0, 10),
@@ -128,11 +139,11 @@ function reports(now = new Date()) {
   }
 
   const hourly = Array.from({ length: 24 }, (_, hour) => ({ hour, count: 0 }));
-  const weekAgo = new Date(todayStart.getTime() - 6 * DAY_MS);
+  const weekAgo = dayBoundsInZone(new Date(todayStart.getTime() - 6 * DAY_MS), timeZone).start;
   bookings
     .filter((b) => new Date(b.start) >= weekAgo)
     .forEach((b) => {
-      hourly[new Date(b.start).getUTCHours()].count += 1;
+      hourly[Math.floor(minutesOfDayInZone(new Date(b.start), timeZone) / 60)].count += 1;
     });
 
   const zoneUtilization = zones.map((zone) => {

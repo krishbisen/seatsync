@@ -13,10 +13,10 @@ function loadUserFromToken(token) {
   const payload = verifyToken(token);
   const user = User.findById(payload.sub);
   if (!user) throw new ApiError(401, 'Account no longer exists', 'UNAUTHENTICATED');
-  strikeService.assertNotSuspended(user);
   return user;
 }
 
+/** Authentication only. Suspended members can still read /me and cancel bookings. */
 function requireAuth(req, res, next) {
   const token = extractToken(req);
   if (!token) return next(new ApiError(401, 'Authentication required', 'UNAUTHENTICATED'));
@@ -31,6 +31,19 @@ function requireAuth(req, res, next) {
   }
 }
 
+/** Authentication + the account must not be suspended. Use on write actions. */
+function requireActive(req, res, next) {
+  requireAuth(req, res, (err) => {
+    if (err) return next(err);
+    try {
+      strikeService.assertNotSuspended(req.user);
+      return next();
+    } catch (suspensionError) {
+      return next(suspensionError);
+    }
+  });
+}
+
 /** Public endpoints that personalise their response can use this. */
 function optionalAuth(req, res, next) {
   const token = extractToken(req);
@@ -43,4 +56,4 @@ function optionalAuth(req, res, next) {
   return next();
 }
 
-module.exports = { requireAuth, optionalAuth, extractToken };
+module.exports = { requireAuth, requireActive, optionalAuth, extractToken };

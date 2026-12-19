@@ -8,14 +8,18 @@ const BookingSlot = require('../models/BookingSlot');
 const AccessRequest = require('../models/AccessRequest');
 const ApiError = require('../utils/ApiError');
 const { withLock } = require('../db/jsonStore');
+const env = require('../config/env');
 const {
   MINUTE,
   toDate,
   minutesBetween,
   bucketsFor,
-  dayBounds,
   parseTimeToMinutes,
-  minutesOfDayUtc,
+  minutesOfDayInZone,
+  dayKeyInZone,
+  dayBoundsInZone,
+  isQuarterAligned,
+  daysBetween,
 } = require('../utils/time');
 const strikeService = require('./strikeService');
 
@@ -27,6 +31,9 @@ const DEFAULT_SETTINGS = {
   strikeLimit: 3,
   suspensionHours: 24,
   strikeWindowDays: 30,
+  maxAdvanceDays: 14,
+  maxActiveBookings: 3,
+  lateCancelMins: 30,
   openHours: { open: '08:00', close: '22:00' },
   examMode: { enabled: false, maxDurationMins: 60, maxHoursPerDay: 2 },
 };
@@ -37,7 +44,18 @@ const QUOTA_STATUSES = ['booked', 'checked_in', 'completed'];
 function libraryContext() {
   const library = Library.primary();
   if (!library) throw new ApiError(500, 'Library is not configured');
-  return { library, settings: { ...DEFAULT_SETTINGS, ...(library.settings || {}) } };
+
+  const settings = {
+    ...DEFAULT_SETTINGS,
+    ...(library.settings || {}),
+    openHours: library.settings?.openHours || library.openHours || DEFAULT_SETTINGS.openHours,
+  };
+
+  return {
+    library,
+    settings,
+    timeZone: library.timezone || env.defaultTimezone,
+  };
 }
 
 /**
@@ -50,6 +68,9 @@ function resolveRules(settings, zone) {
     minDurationMins: settings.minDurationMins,
     maxHoursPerDay: settings.maxHoursPerDay,
     graceMinutes: settings.graceMinutes,
+    maxAdvanceDays: settings.maxAdvanceDays,
+    maxActiveBookings: settings.maxActiveBookings,
+    lateCancelMins: settings.lateCancelMins,
     requiresApproval: false,
     allowedRoles: ALL_ROLES,
     openHours: settings.openHours,
@@ -95,20 +116,20 @@ function resolveResource(resourceType, resourceId) {
   };
 }
 
-function assertOpenHours(startDate, endDate, openHours) {
+function assertOpenHours(startDate, endDate, openHours, timeZone) {
   const open = parseTimeToMinutes(openHours?.open || '00:00');
   const close = parseTimeToMinutes(openHours?.close || '23:59');
   if (open === null || close === null) return;
 
-  if (startDate.toISOString().slice(0, 10) !== endDate.toISOString().slice(0, 10)) {
+  if (dayKeyInZone(startDate, timeZone) !== dayKeyInZone(endDate, timeZone)) {
     throw new ApiError(400, 'A booking must start and end on the same day');
   }
-  const startMins = minutesOfDayUtc(startDate);
-  const endMins = minutesOfDayUtc(endDate);
+  const startMins = minutesOfDayInZone(startDate, timeZone);
+  const endMins = minutesOfDayInZone(endDate, timeZone) || 24 * 60;
   if (startMins < open) {
     throw new ApiError(400, `This zone opens at ${openHours.open}`);
   }
-  if (endMins > close || endMins === 0) {
+  if (endMins > close) {
     throw new ApiError(400, `This zone closes at ${openHours.close}`);
   }
 }
@@ -148,13 +169,19 @@ function decorate(booking) {
  * Shared window validation for create and extend.
  * Returns parsed dates and the duration in minutes.
  */
-function validateWindow({ start, end, rules, now, requireFuture }) {
+function validateWindow({ start, end, rules, now, requireFuture, timeZone, maxAdvanceDays }) {
   const startDate = toDate(start, 'start');
   const endDate = toDate(end, 'end');
 
   if (endDate <= startDate) throw new ApiError(400, 'End time must be after start time');
+  if (!isQuarterAligned(startDate) || !isQuarterAligned(endDate)) {
+    throw new ApiError(400, 'Bookings must start and end on a 15-minute boundary');
+  }
   if (requireFuture && startDate.getTime() < now.getTime() - 5 * MINUTE) {
     throw new ApiError(400, 'Start time is in the past');
+  }
+  if (maxAdvanceDays && daysBetween(now, startDate) > maxAdvanceDays) {
+    throw new ApiError(400, `Bookings can only be made up to ${maxAdvanceDays} days ahead`);
   }
 
   const durationMins = minutesBetween(startDate, endDate);
@@ -167,7 +194,7 @@ function validateWindow({ start, end, rules, now, requireFuture }) {
       `Maximum booking length for this zone is ${rules.maxDurationMins} minutes`
     );
   }
-  assertOpenHours(startDate, endDate, rules.openHours);
+  assertOpenHours(startDate, endDate, rules.openHours, timeZone);
   return { startDate, endDate, durationMins };
 }
 
@@ -177,11 +204,11 @@ async function createBooking({
   resourceId,
   start,
   end,
-  tzOffset = 0,
+  tzOffset: _tzOffset = 0,
   attendees = [],
   now = new Date(),
 }) {
-  const { library, settings } = libraryContext();
+  const { library, settings, timeZone } = libraryContext();
   const { resource, zone, floor, label, resourceType: type } = resolveResource(
     resourceType,
     resourceId
@@ -222,22 +249,26 @@ async function createBooking({
     rules,
     now,
     requireFuture: true,
+    timeZone,
+    maxAdvanceDays: rules.maxAdvanceDays,
   });
-
-  const { start: dayStart, end: dayEnd } = dayBounds(startDate, Number(tzOffset) || 0);
-  const used = bookedMinutesOnDay(user._id, dayStart, dayEnd, null);
-  if (used + durationMins > rules.maxHoursPerDay * 60) {
-    throw new ApiError(
-      429,
-      `Daily limit of ${rules.maxHoursPerDay}h reached (you have ${Math.round(
-        used / 60
-      )}h booked that day)`,
-      'RATE_LIMITED'
-    );
-  }
 
   const startIso = startDate.toISOString();
   const endIso = endDate.toISOString();
+
+  const activeCount = Booking.collection.count(
+    (b) =>
+      b.userId === user._id &&
+      Booking.ACTIVE_STATUSES.includes(b.status) &&
+      new Date(b.end) > now
+  );
+  if (activeCount >= rules.maxActiveBookings) {
+    throw new ApiError(
+      429,
+      `You already hold ${activeCount} active bookings (limit ${rules.maxActiveBookings})`,
+      'RATE_LIMITED'
+    );
+  }
 
   const seatClash = Booking.findOverlaps(resource._id, startIso, endIso);
   if (seatClash.length) {
@@ -253,7 +284,27 @@ async function createBooking({
   }
 
   const booking = await withLock(async () => {
-    // Re-check inside the critical section: the friendly checks above raced.
+    // Everything that depends on another write is re-checked here. The friendly
+    // checks above can race between requests; these cannot.
+    const { start: dayStart, end: dayEnd } = dayBoundsInZone(startDate, timeZone);
+    const used = bookedMinutesOnDay(user._id, dayStart, dayEnd, null);
+    if (used + durationMins > rules.maxHoursPerDay * 60) {
+      throw new ApiError(
+        429,
+        `Daily limit of ${rules.maxHoursPerDay}h reached (you have ${Math.round(
+          used / 60
+        )}h booked that day)`,
+        'RATE_LIMITED'
+      );
+    }
+    if (Booking.findUserOverlaps(user._id, type, startIso, endIso).length) {
+      throw new ApiError(
+        409,
+        'You already hold an overlapping booking of this type',
+        'BOOKING_CONFLICT'
+      );
+    }
+
     const buckets = bucketsFor(startDate, endDate);
     if (Booking.findOverlaps(resource._id, startIso, endIso).length) {
       throw new ApiError(409, `${label} is already booked for this slot`, 'BOOKING_CONFLICT');
@@ -311,7 +362,7 @@ function getBooking(bookingId, actor) {
   return decorate(booking);
 }
 
-function cancelBooking({ bookingId, actor, reason = '', now = new Date() }) {
+function cancelBooking({ bookingId, actor, reason = '', now = new Date(), applyPolicy = true }) {
   const booking = Booking.findById(bookingId);
   if (!booking) throw new ApiError(404, 'Booking not found');
 
@@ -323,6 +374,16 @@ function cancelBooking({ bookingId, actor, reason = '', now = new Date() }) {
     throw new ApiError(409, `This booking is already ${booking.status}`, 'BOOKING_CONFLICT');
   }
 
+  const { settings } = libraryContext();
+  let lateCancel = false;
+  if (applyPolicy && !isStaff && booking.status === 'booked') {
+    const lateWindowMs = (settings.lateCancelMins ?? 30) * 60000;
+    if (now.getTime() >= new Date(booking.start).getTime() - lateWindowMs) {
+      strikeService.applyStrike(booking.userId, { reason: 'late_cancel', bookingId, now });
+      lateCancel = true;
+    }
+  }
+
   const updated = Booking.update(bookingId, {
     status: 'cancelled',
     cancelledAt: now.toISOString(),
@@ -330,7 +391,7 @@ function cancelBooking({ bookingId, actor, reason = '', now = new Date() }) {
     cancelReason: reason || null,
   });
   BookingSlot.removeByBooking(bookingId);
-  return decorate(updated);
+  return { ...decorate(updated), lateCancel };
 }
 
 function checkInBooking({ bookingId, user, now = new Date() }) {
@@ -361,7 +422,7 @@ function checkInBooking({ bookingId, user, now = new Date() }) {
   return decorate(updated);
 }
 
-async function extendBooking({ bookingId, user, newEnd, tzOffset = 0, now = new Date() }) {
+async function extendBooking({ bookingId, user, newEnd, tzOffset: _tzOffset = 0, now = new Date() }) {
   const booking = Booking.findById(bookingId);
   if (!booking) throw new ApiError(404, 'Booking not found');
 
@@ -376,7 +437,7 @@ async function extendBooking({ bookingId, user, newEnd, tzOffset = 0, now = new 
     throw new ApiError(409, 'This booking has already ended', 'BOOKING_CONFLICT');
   }
 
-  const { settings } = libraryContext();
+  const { settings, timeZone } = libraryContext();
   const { zone, label } = resolveResource(booking.resourceType, booking.resourceId);
   const rules = resolveRules(settings, zone);
   strikeService.assertNotSuspended(user, now);
@@ -387,12 +448,13 @@ async function extendBooking({ bookingId, user, newEnd, tzOffset = 0, now = new 
     rules,
     now,
     requireFuture: false,
+    timeZone,
   });
   if (durationMins <= booking.durationMins) {
     throw new ApiError(400, 'The new end time must be later than the current one');
   }
 
-  const { start: dayStart, end: dayEnd } = dayBounds(booking.start, Number(tzOffset) || 0);
+  const { start: dayStart, end: dayEnd } = dayBoundsInZone(booking.start, timeZone);
   const used = bookedMinutesOnDay(booking.userId, dayStart, dayEnd, booking._id);
   if (used + durationMins > rules.maxHoursPerDay * 60) {
     throw new ApiError(
@@ -491,7 +553,11 @@ function availability({ floorId, zoneId, start, end, user }) {
               ? 'checked_in'
               : 'booked';
       }
-      return { ...seat, status, bookingId: booking?._id || null };
+      return {
+        ...seat,
+        status,
+        bookingId: booking && booking.userId === user?._id ? booking._id : null,
+      };
     }),
   };
 }

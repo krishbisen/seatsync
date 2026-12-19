@@ -26,18 +26,10 @@ function runAutoRelease(now = new Date()) {
     const start = new Date(booking.start);
     const end = new Date(booking.end);
 
-    if (booking.status === 'booked' && now.getTime() >= end.getTime()) {
-      Booking.update(booking._id, { status: 'completed', completedAt: now.toISOString() });
-      results.releasedSlots += BookingSlot.removeByBooking(booking._id);
-      results.completed += 1;
-      continue;
-    }
-
-    if (
-      booking.status === 'booked' &&
-      !booking.checkedInAt &&
-      now.getTime() > start.getTime() + grace * 60 * 1000
-    ) {
+    // A booking that was never checked in is a no-show even if the server was
+    // asleep past its end. Check this before the "completed" branch so a
+    // suspended/restarted instance cannot launder a no-show into a completion.
+    if (booking.status === 'booked' && !booking.checkedInAt && now.getTime() > start.getTime() + grace * 60 * 1000) {
       Booking.update(booking._id, { status: 'no_show', noShowAt: now.toISOString() });
       results.releasedSlots += BookingSlot.removeByBooking(booking._id);
       strikeService.applyStrike(booking.userId, {

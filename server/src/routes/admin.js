@@ -4,7 +4,8 @@ const bookingController = require('../controllers/bookingController');
 const validate = require('../middleware/validate');
 const { requireAuth } = require('../middleware/auth');
 const requireRole = require('../middleware/role');
-const { suspendSchema, cancelSchema } = require('../validation');
+const { suspendSchema, cancelSchema, accessDecisionSchema } = require('../validation');
+const accessController = require('../controllers/accessController');
 
 const router = express.Router();
 
@@ -18,5 +19,11 @@ router.get('/members', adminController.members);
 router.post('/members/:id/suspend', validate(suspendSchema), adminController.suspendMember);
 router.post('/members/:id/unsuspend', adminController.unsuspendMember);
 router.get('/audit-logs', adminController.auditLogs);
+router.get('/access-requests', accessController.adminList);
+router.patch(
+  '/access-requests/:id',
+  validate(accessDecisionSchema),
+  accessController.decide
+);
 
 module.exports = router;

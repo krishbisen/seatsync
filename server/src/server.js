@@ -6,11 +6,17 @@ const { startAutoRelease } = require('./jobs/autoRelease');
 
 async function bootstrap() {
   store.init();
-  const seed = await seedDatabase();
-  if (seed.seeded) {
-    console.log(
-      `[seed] created demo library with ${seed.seats} seats and ${seed.users.length} accounts`
-    );
+
+  if (env.allowDemoSeed) {
+    const seed = await seedDatabase();
+    if (seed.seeded) {
+      console.log(
+        `[seed] created demo library with ${seed.seats} seats and ${seed.users.length} accounts`
+      );
+      if (env.isProduction) console.warn('[seed] demo accounts exist because SEED_DEMO=true');
+    }
+  } else {
+    console.log('[seed] skipped: demo seeding is disabled outside development');
   }
 
   const app = createApp();
