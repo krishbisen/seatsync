@@ -9,7 +9,7 @@ let floor;
 
 beforeAll(async () => {
   app = await bootstrap();
-  studentToken = await login(app, 'student@seatsync.dev', 'Student@123');
+  studentToken = await login(app, 'cs21b001@college.ac.in', 'Student@123');
   librarianToken = await login(app, 'librarian@seatsync.dev', 'Librarian@123');
   [floor] = await Floor.collection.find({}, { sort: [{ order: 1 }], limit: 1 });
 });
@@ -24,15 +24,14 @@ describe('auth API', () => {
   test('rejects a bad password with 401', async () => {
     const res = await request(app)
       .post('/api/auth/login')
-      .send({ email: 'student@seatsync.dev', password: 'wrong-password' });
+      .send({ email: 'cs21b001@college.ac.in', password: 'wrong-password' });
     expect(res.status).toBe(401);
     expect(res.body.success).toBe(false);
   });
 
-  test('students can sign in with roll number and class', async () => {
+  test('students sign in with their college email', async () => {
     const res = await request(app).post('/api/auth/login').send({
-      rollNo: 'CS21B001',
-      className: 'B.Tech CSE 3A',
+      email: 'cs21b001@college.ac.in',
       password: 'Student@123',
     });
     expect(res.status).toBe(200);
@@ -40,19 +39,21 @@ describe('auth API', () => {
     expect(res.body.data.user.passwordHash).toBeUndefined();
   });
 
-  test('rejects a wrong class for a roll number', async () => {
-    const res = await request(app).post('/api/auth/login').send({
-      rollNo: 'CS21B001',
-      className: 'B.Tech CSE 4B',
-      password: 'Student@123',
+  test('rejects a student registration with a non-college email', async () => {
+    const res = await request(app).post('/api/auth/register').send({
+      name: 'Outside Student',
+      email: 'someone@gmail.com',
+      password: 'Password@123',
     });
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('VALIDATION_ERROR');
+    expect(res.body.message).toMatch(/college email/i);
   });
 
   test('returns the current user for a valid token', async () => {
     const res = await request(app).get('/api/auth/me').set(auth(studentToken));
     expect(res.status).toBe(200);
-    expect(res.body.data.user.email).toBe('student@seatsync.dev');
+    expect(res.body.data.user.email).toBe('cs21b001@college.ac.in');
     expect(res.body.data.user.passwordHash).toBeUndefined();
   });
 
@@ -178,6 +179,15 @@ describe('admin API', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.updated).toBe(seats.length);
     expect(res.body.data.seats[0]._id).toBe(seats[0]._id);
+  });
+
+  test('staff can load suggested updates for the composer', async () => {
+    const res = await request(app)
+      .get('/api/admin/announcement-suggestions')
+      .set(auth(librarianToken));
+    expect(res.status).toBe(200);
+    expect(res.body.data.length).toBeGreaterThan(2);
+    expect(res.body.data[0]).toMatchObject({ id: expect.any(String), title: expect.any(String) });
   });
 
   test('reports and member list render', async () => {

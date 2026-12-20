@@ -2,17 +2,28 @@ import { useState } from 'react';
 import { api } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 import {
+  CHECK_IN_WINDOW_MINUTES,
   formatTime,
   formatFullDate,
   durationLabel,
   TIMEZONE_OFFSET,
 } from '../../utils/datetime';
 
-export default function BookingModal({ seat, startIso, endIso, graceMinutes = 15, onClose, onBooked }) {
+export default function BookingModal({
+  seat,
+  startIso,
+  endIso,
+  checkInWindowMins = CHECK_IN_WINDOW_MINUTES,
+  onClose,
+  onBooked,
+}) {
   const [busy, setBusy] = useState(false);
   const toast = useToast();
   const duration = Math.round((new Date(endIso) - new Date(startIso)) / 60000);
-  const checkInBy = new Date(new Date(startIso).getTime() + graceMinutes * 60000);
+  const startMs = new Date(startIso).getTime();
+  // Reporting time is tolerated either side of the start.
+  const checkInFrom = new Date(startMs - checkInWindowMins * 60000);
+  const checkInBy = new Date(startMs + checkInWindowMins * 60000);
   const alreadyMine = seat.status === 'mine';
 
   const book = async () => {
@@ -64,8 +75,10 @@ export default function BookingModal({ seat, startIso, endIso, graceMinutes = 15
             <dd className="mt-0.5 font-semibold text-white">{durationLabel(duration)}</dd>
           </div>
           <div className="rounded-xl border border-white/10 bg-white/5 p-3">
-            <dt className="text-[11px] uppercase tracking-wider text-slate-500">Check in by</dt>
-            <dd className="mt-0.5 font-semibold text-amber-300">{formatTime(checkInBy)}</dd>
+            <dt className="text-[11px] uppercase tracking-wider text-slate-500">Check-in window</dt>
+            <dd className="mt-0.5 font-semibold text-amber-300">
+              {formatTime(checkInFrom)} – {formatTime(checkInBy)}
+            </dd>
           </div>
         </dl>
 
@@ -80,8 +93,10 @@ export default function BookingModal({ seat, startIso, endIso, graceMinutes = 15
         )}
 
         <p className="mt-4 rounded-xl border border-amber-400/20 bg-amber-400/5 px-3 py-2 text-xs text-amber-200/90">
-          Check in by <strong>{formatTime(checkInBy)}</strong>. After that the seat is released and a
-          no-show strike is recorded. The seat frees up again at {formatTime(endIso)}.
+          Check in between <strong>{formatTime(checkInFrom)}</strong> and{' '}
+          <strong>{formatTime(checkInBy)}</strong> — {checkInWindowMins} minutes either side of the
+          start. Miss that window and the seat is released with a no-show strike. The seat frees up
+          again at {formatTime(endIso)}.
         </p>
 
         {alreadyMine && (

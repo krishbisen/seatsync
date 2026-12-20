@@ -8,6 +8,8 @@ const TABS = [
   { key: 'staff', label: 'Librarian' },
 ];
 
+const COLLEGE_DOMAIN = import.meta.env.VITE_COLLEGE_EMAIL_DOMAIN || 'college.ac.in';
+
 export default function Register() {
   const { register, busy } = useAuth();
   const toast = useToast();
@@ -16,7 +18,6 @@ export default function Register() {
   const [mode, setMode] = useState(searchParams.get('role') === 'librarian' ? 'staff' : 'member');
   const [form, setForm] = useState({
     name: '',
-    rollNo: '',
     className: '',
     email: '',
     password: '',
@@ -28,18 +29,14 @@ export default function Register() {
     event.preventDefault();
     setError(null);
     try {
+      const email = form.email.trim().toLowerCase();
       const payload =
         mode === 'staff'
-          ? {
-              name: form.name,
-              email: form.email.trim(),
-              password: form.password,
-              inviteCode: form.inviteCode,
-            }
+          ? { name: form.name, email, password: form.password, inviteCode: form.inviteCode }
           : {
               name: form.name,
-              rollNo: form.rollNo.trim(),
-              className: form.className.trim(),
+              email,
+              className: form.className.trim() || undefined,
               password: form.password,
             };
       const user = await register(payload);
@@ -55,7 +52,8 @@ export default function Register() {
       <div className="card card-pad">
         <h1 className="text-2xl font-bold text-white">Create your account</h1>
         <p className="mt-1 text-sm text-slate-400">
-          Students register with their roll number and class. Staff need the librarian invite code.
+          Students register with their college email ({`rollno@${COLLEGE_DOMAIN}`}). Staff need the
+          librarian invite code.
         </p>
 
         <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl border border-white/10 bg-white/5 p-1">
@@ -100,34 +98,39 @@ export default function Register() {
                 required
                 value={form.email}
                 onChange={(event) => setForm({ ...form, email: event.target.value })}
-                placeholder="librarian@college.edu"
+                placeholder="librarian@college.ac.in"
               />
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-3">
+            <>
               <div>
-                <label className="label" htmlFor="rollNo">Roll number</label>
+                <label className="label" htmlFor="email">College email</label>
                 <input
-                  id="rollNo"
-                  className="input uppercase"
+                  id="email"
+                  type="email"
+                  className="input"
                   required
-                  value={form.rollNo}
-                  onChange={(event) => setForm({ ...form, rollNo: event.target.value })}
-                  placeholder="CS21B001"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  value={form.email}
+                  onChange={(event) => setForm({ ...form, email: event.target.value })}
+                  placeholder={`cs21b001@${COLLEGE_DOMAIN}`}
                 />
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Fixed format: roll number @{COLLEGE_DOMAIN}. This becomes your roll number.
+                </p>
               </div>
               <div>
-                <label className="label" htmlFor="className">Class</label>
+                <label className="label" htmlFor="className">Class (optional)</label>
                 <input
                   id="className"
                   className="input"
-                  required
                   value={form.className}
                   onChange={(event) => setForm({ ...form, className: event.target.value })}
                   placeholder="B.Tech CSE 3A"
                 />
               </div>
-            </div>
+            </>
           )}
 
           <div>

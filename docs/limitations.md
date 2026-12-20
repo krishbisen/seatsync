@@ -28,7 +28,8 @@ loser's booking row is rolled back to `cancelled`.
 
 ## 3. Check-in has no presence proof
 
-Check-in is a button available from the start time until the end. A member can check in remotely.
+Check-in is a button that works inside a 10-minute window either side of the start
+(`checkInWindowMins`). A member can still check in from outside the building.
 
 - **Why:** QR scanning needs a staff scanner UI and a signed token; out of scope for this pass.
 - **Upgrade:** signed check-in token/QR displayed in the booking, scanned by staff, plus optional

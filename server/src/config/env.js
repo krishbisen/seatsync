@@ -31,6 +31,11 @@ const env = {
   dataStore,
   mongoUri,
   mongoDbName: process.env.MONGO_DB_NAME || 'seatsync',
+  // Students sign in with their college email: <rollno>@COLLEGE_EMAIL_DOMAIN.
+  collegeEmailDomain: String(process.env.COLLEGE_EMAIL_DOMAIN || 'college.ac.in')
+    .trim()
+    .toLowerCase()
+    .replace(/^@/, ''),
   // Booking engine constant: every booking is normalised into 15-minute buckets.
   bucketMinutes: 15,
   defaultTimezone: process.env.DEFAULT_TIMEZONE || 'Asia/Kolkata',

@@ -28,6 +28,8 @@ router.patch(
 );
 
 router.get('/announcements', announcementController.adminList);
+// Canned notices the librarian can load into the composer and edit before publishing.
+router.get('/announcement-suggestions', announcementController.listSuggestions);
 router.post('/announcements', validate(announcementSchema), announcementController.create);
 router.put(
   '/announcements/:id',

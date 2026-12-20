@@ -1,4 +1,5 @@
 const { z } = require('zod');
+const env = require('../config/env');
 
 const isoDate = z
   .string()
@@ -10,11 +11,26 @@ const openHours = z.object({ open: timeString, close: timeString });
 
 const objectId = z.string().min(6, 'Invalid id');
 
+/**
+ * Students sign in with a college email, so the domain is fixed by configuration:
+ * `cs21b001@college.ac.in`. Anything else is rejected with the expected shape.
+ */
+const collegeEmail = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .email('Enter your college email address')
+  .max(120)
+  .refine(
+    (value) => value.endsWith(`@${env.collegeEmailDomain}`),
+    `Use your college email in the form rollno@${env.collegeEmailDomain}`
+  );
+
 const registerSchema = z.union([
   z.object({
     name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80),
-    rollNo: z.string().trim().min(2, 'Roll number is required').max(30),
-    className: z.string().trim().min(1, 'Class is required').max(40),
+    email: collegeEmail,
+    className: z.string().trim().max(40).optional(),
     password: z.string().min(8, 'Password must be at least 8 characters').max(72),
   }),
   z.object({
@@ -25,17 +41,11 @@ const registerSchema = z.union([
   }),
 ]);
 
-const loginSchema = z.union([
-  z.object({
-    rollNo: z.string().trim().min(2, 'Roll number is required').max(30),
-    className: z.string().trim().min(1, 'Class is required').max(40),
-    password: z.string().min(1, 'Password is required'),
-  }),
-  z.object({
-    email: z.string().trim().email('Enter a valid email'),
-    password: z.string().min(1, 'Password is required'),
-  }),
-]);
+// One form for everybody: the email identifies the account and its role.
+const loginSchema = z.object({
+  email: z.string().trim().toLowerCase().email('Enter your email address'),
+  password: z.string().min(1, 'Password is required'),
+});
 
 const floorSchema = z.object({
   name: z.string().trim().min(2, 'Floor name is required').max(60),

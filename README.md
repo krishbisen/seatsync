@@ -23,13 +23,15 @@ is disabled unless `SEED_DEMO=true`.
 
 | Role | Sign in with | Password |
 | --- | --- | --- |
-| Student | `CS21B001` · class `B.Tech CSE 3A` | `Student@123` |
-| Student 2 | `CS21B002` · class `B.Tech CSE 3A` | `Student@123` |
+| Student | `cs21b001@college.ac.in` | `Student@123` |
+| Student 2 | `cs21b002@college.ac.in` | `Student@123` |
 | Librarian | `librarian@seatsync.dev` | `Librarian@123` |
 | Admin | `admin@seatsync.dev` | `Admin@123` |
 
-Students sign in with **roll number + class**; staff sign in with **email**. The login screen has
-separate Member / Librarian tabs.
+Students sign in with their **college email** (fixed format `rollno@college.ac.in`, set by
+`COLLEGE_EMAIL_DOMAIN`); staff sign in with the **email** issued by the library. The login screen has
+separate Member / Librarian tabs, and the Member tab rejects any address outside the college domain
+before it ever reaches the API.
 
 Librarian self-registration requires the invite code from `LIBRARIAN_INVITE_CODE`
 (default `SEATSYNC-LIB`).
@@ -46,12 +48,12 @@ Librarian self-registration requires the invite code from `LIBRARIAN_INVITE_CODE
 | Configurable library | Library settings (open hours, daily cap, grace, strike rules, exam mode), floors, zones with per-zone rules, seats |
 | Map editor | CSS-grid editor: add/erase seats, block seats, paint zones, walls, tables, doors, bulk seat rows, resize grid, save the whole floor in one PUT |
 | Student map | Floor tabs, zone chips, feature filter, date + 15-minute slot picker, live availability colours, legend, zone rules panel |
-| Booking engine | Server-side rules: duration bounds, open hours, daily cap, approval zones, blocked seats, double-booking prevention, same-user overlap prevention, extend, cancel, check-in |
+| Booking engine | Server-side rules: 1-hour minimum session, 1-hour minimum lead time, ±10 min reporting window, duration caps, open hours, daily cap, approval zones, blocked seats, double-booking prevention, same-user overlap prevention, extend, cancel, check-in |
 | Concurrency | 15-minute bucket slots with a uniqueness check inside a serialized critical section; partial overlaps are impossible |
 | Fair use | No-show detection after the grace period, strike decay by age, automatic suspension at the strike limit, late-cancel strikes, active-booking caps, advance-booking window |
 | Security | Helmet headers, rate limits on auth and booking writes, timing-safe invite check, JWT algorithm/issuer pinning, production secret guards, no demo seeding in production |
 | Approvals | Members request access to approval-gated zones; staff approve or reject from an Approvals page |
-| College updates | Librarians/staff publish daily notices; students see them on the dashboard, pinned first |
+| College updates | Librarians/staff publish daily notices; six ready-made suggestions load into the editor for review, then publish; students see them on the dashboard, pinned first |
 | Android | Capacitor project + GitHub Actions workflow that builds a debug `.apk` and uploads it as an artifact |
 | Timezone | All open-hours, same-day and daily-cap logic runs in the library's IANA timezone (default `Asia/Kolkata`) |
 | Auto-release | Background sweep completes expired bookings, no-shows un-checked-in bookings and frees buckets, lifts expired suspensions |
@@ -258,14 +260,19 @@ All rules are enforced server-side in `services/bookingService.js`:
 
 1. resource lookup (seat or room) and zone checks;
 2. rule precedence — **library defaults → zone rules → exam mode (wins last)**;
-3. duration between the zone minimum and maximum, inside open hours, same UTC day;
-4. daily minute cap for the user's local day (`tzOffset` is sent by the client);
-5. suspension and required-approval checks;
-6. friendly overlap checks (seat and same-resource-type user overlap);
-7. **bucket lock** — the booking is expanded into 15-minute buckets and written inside a serialized
+3. **at least one hour of notice** before the session starts, and **sessions are at least 60 minutes** long;
+4. duration no longer than the zone maximum, inside open hours, on one calendar day;
+5. daily minute cap for the user's local day;
+6. suspension and required-approval checks;
+7. friendly overlap checks (seat and same-resource-type user overlap);
+8. **bucket lock** — the booking is expanded into 15-minute buckets and written inside a serialized
    critical section that rejects any clashing bucket, so partial overlaps (10:00–11:00 vs
    10:30–11:30) are impossible;
-8. cancel/expire release the buckets; extend rewrites them.
+9. cancel/expire release the buckets; extend rewrites them.
+
+**Reporting time** is tolerated by 10 minutes either side of the start (`checkInWindowMins`). Check in
+from the app inside that window — outside it the API answers `400` (too early) or `409` (window
+closed), and the sweep then releases the seat as a no-show.
 
 A background sweep (`jobs/autoRelease.js`, every `AUTO_RELEASE_INTERVAL_MS`) does three things:
 `booked` past `start + grace` without a check-in becomes `no_show` + strike, active bookings past
@@ -322,7 +329,7 @@ See [docs/limitations.md](docs/limitations.md) for the full, honest list. The sh
 
 - bookings are protected by a **unique index on `{ resourceId, bucketStart }`**, so the database
   rejects a double booking even if two API instances race;
-- no QR/presence proof at check-in — check-in is trust-based within the grace window;
+- no QR/presence proof at check-in — check-in is trust-based inside the ±10 minute window;
 - rooms are modelled and supported by the engine, but the student UI books seats only;
 - no Socket.io — the map refreshes on tab focus and via the refresh button.
 

@@ -44,12 +44,15 @@ async function nextMemberId() {
   return `SS-${highest + 1}`;
 }
 
-async function registerStudent({ name, rollNo, className, password }) {
-  const normalisedRoll = String(rollNo).trim().toUpperCase();
-  const normalisedClass = String(className).trim();
+async function registerStudent({ name, email, className, password }) {
+  const normalisedEmail = String(email).trim().toLowerCase();
+  const localPart = normalisedEmail.split('@')[0];
+  // The college email is the identity, so the roll number is derived from it.
+  const rollNo = localPart.toUpperCase();
+  const normalisedClass = className ? String(className).trim() : null;
 
-  if (await User.findByRollNo(normalisedRoll, normalisedClass)) {
-    throw new ApiError(409, 'This roll number is already registered in that class', 'VALIDATION_ERROR');
+  if (await User.findByEmail(normalisedEmail)) {
+    throw new ApiError(409, 'This college email is already registered', 'VALIDATION_ERROR');
   }
 
   const library = await Library.primary();
@@ -57,12 +60,12 @@ async function registerStudent({ name, rollNo, className, password }) {
   const user = await User.create({
     name: String(name).trim(),
     role: 'student',
-    rollNo: normalisedRoll,
+    email: normalisedEmail,
+    rollNo,
     className: normalisedClass,
-    email: null,
     passwordHash,
     libraryId: library?._id || null,
-    memberId: normalisedRoll,
+    memberId: rollNo,
     strikes: [],
     suspendedUntil: null,
     isApproved: true,
@@ -101,11 +104,8 @@ async function registerStaff({ name, email, password, inviteCode }) {
   return { user: User.publicView(user), token: signToken(user) };
 }
 
-async function login({ email, rollNo, className, password }) {
-  const user =
-    email != null
-      ? await User.findByEmail(email)
-      : await User.findByRollNo(String(rollNo || '').trim(), String(className || '').trim());
+async function login({ email, password }) {
+  const user = await User.findByEmail(email);
 
   const matches = await bcrypt.compare(password, user ? user.passwordHash : DUMMY_HASH);
   if (!user || !matches) {

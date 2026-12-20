@@ -5,9 +5,10 @@ const strikeService = require('../services/strikeService');
 const User = require('../models/User');
 
 const register = asyncHandler(async (req, res) => {
-  const result = req.body.rollNo
-    ? await authService.registerStudent(req.body)
-    : await authService.registerStaff(req.body);
+  // A student sends a college email; staff must also send the invite code.
+  const result = req.body.inviteCode
+    ? await authService.registerStaff(req.body)
+    : await authService.registerStudent(req.body);
   return sendOk(res, result, 201);
 });
 

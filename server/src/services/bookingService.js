@@ -26,8 +26,12 @@ const strikeService = require('./strikeService');
 const DEFAULT_SETTINGS = {
   maxHoursPerDay: 6,
   maxDurationMins: 240,
-  minDurationMins: 30,
-  graceMinutes: 15,
+  // A session is at least an hour, booked at least an hour ahead, and the
+  // check-in window is ten minutes either side of the start.
+  minDurationMins: 60,
+  minLeadMinutes: 60,
+  checkInWindowMins: 10,
+  graceMinutes: 10,
   strikeLimit: 3,
   suspensionHours: 24,
   strikeWindowDays: 30,
@@ -67,6 +71,8 @@ function resolveRules(settings, zone) {
     maxDurationMins: settings.maxDurationMins,
     minDurationMins: settings.minDurationMins,
     maxHoursPerDay: settings.maxHoursPerDay,
+    minLeadMinutes: settings.minLeadMinutes,
+    checkInWindowMins: settings.checkInWindowMins,
     graceMinutes: settings.graceMinutes,
     maxAdvanceDays: settings.maxAdvanceDays,
     maxActiveBookings: settings.maxActiveBookings,
@@ -85,7 +91,7 @@ function resolveRules(settings, zone) {
   if (exam.enabled) {
     merged.maxDurationMins = exam.maxDurationMins ?? 60;
     merged.maxHoursPerDay = exam.maxHoursPerDay ?? 2;
-    merged.minDurationMins = Math.min(merged.minDurationMins, 15);
+    // Exam mode tightens the ceiling only: the one-hour minimum still applies.
   }
   return merged;
 }
@@ -185,6 +191,18 @@ function validateWindow({ start, end, rules, now, requireFuture, timeZone, maxAd
   }
   if (requireFuture && startDate.getTime() < now.getTime() - 5 * MINUTE) {
     throw new ApiError(400, 'Start time is in the past');
+  }
+  if (requireFuture) {
+    // Reserved seats are locked in advance: the member must book at least
+    // `minLeadMinutes` before the session starts.
+    const lead = rules.minLeadMinutes ?? 60;
+    const earliest = now.getTime() + lead * MINUTE;
+    if (startDate.getTime() < earliest) {
+      throw new ApiError(
+        400,
+        `Bookings must be made at least ${lead} minutes before the start time`
+      );
+    }
   }
   if (maxAdvanceDays && daysBetween(now, startDate) > maxAdvanceDays) {
     throw new ApiError(400, `Bookings can only be made up to ${maxAdvanceDays} days ahead`);
@@ -415,11 +433,27 @@ async function checkInBooking({ bookingId, user, now = new Date() }) {
       'BOOKING_CONFLICT'
     );
   }
-  if (now < new Date(booking.start)) {
-    throw new ApiError(400, `Check-in opens at ${booking.start}`);
-  }
   if (now >= new Date(booking.end)) {
     throw new ApiError(409, 'This booking has already ended', 'BOOKING_CONFLICT');
+  }
+  // Reporting time is tolerated by a few minutes either side of the start.
+  const { settings } = await libraryContext();
+  const windowMins = settings.checkInWindowMins ?? 10;
+  const startMs = new Date(booking.start).getTime();
+  const opensAt = new Date(startMs - windowMins * 60000);
+  const closesAt = new Date(startMs + windowMins * 60000);
+  if (now < opensAt) {
+    throw new ApiError(
+      400,
+      `Check-in opens at ${opensAt.toISOString()} (${windowMins} minutes before the session)`
+    );
+  }
+  if (now > closesAt) {
+    throw new ApiError(
+      409,
+      `The check-in window closed at ${closesAt.toISOString()}; the seat will be released`,
+      'BOOKING_CONFLICT'
+    );
   }
 
   const updated = await Booking.update(bookingId, {

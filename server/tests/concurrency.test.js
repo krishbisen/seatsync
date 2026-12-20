@@ -8,7 +8,7 @@ let seat;
 
 beforeAll(async () => {
   app = await bootstrap();
-  token = await login(app, 'student@seatsync.dev', 'Student@123');
+  token = await login(app, 'cs21b001@college.ac.in', 'Student@123');
   const [floor] = await Floor.collection.find({}, { sort: [{ order: 1 }], limit: 1 });
   seat = await freeSeatOnFloor(floor._id);
 });
@@ -58,13 +58,13 @@ test('adjacent slots after an existing booking are allowed', async () => {
 
 test('two different members racing for one seat produce one 201 and one 409', async () => {
   // Two brand-new accounts, so seeded bookings and caps cannot mask the race.
-  const register = (rollNo, name) =>
+  const register = (localPart, name) =>
     request(app)
       .post('/api/auth/register')
-      .send({ name, rollNo, className: 'B.Tech CSE 3A', password: 'Password@123' });
+      .send({ name, email: `${localPart}@college.ac.in`, password: 'Password@123' });
 
-  const one = await register('RACE-001', 'Racer One');
-  const two = await register('RACE-002', 'Racer Two');
+  const one = await register('race001', 'Racer One');
+  const two = await register('race002', 'Racer Two');
   expect(one.status).toBe(201);
   expect(two.status).toBe(201);
 

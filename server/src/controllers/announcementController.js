@@ -29,4 +29,8 @@ const remove = asyncHandler(async (req, res) => {
   return sendOk(res, result);
 });
 
-module.exports = { listActive, adminList, create, update, remove };
+const listSuggestions = asyncHandler(async (req, res) =>
+  sendOk(res, announcementService.suggestions())
+);
+
+module.exports = { listActive, adminList, listSuggestions, create, update, remove };

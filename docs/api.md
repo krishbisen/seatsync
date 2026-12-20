@@ -26,16 +26,20 @@ Error codes: `VALIDATION_ERROR` (400), `UNAUTHENTICATED` (401), `FORBIDDEN` (403
 
 ### `POST /auth/register`
 
-Students:
+Students register with their **college email** — the domain is fixed by
+`COLLEGE_EMAIL_DOMAIN` (default `college.ac.in`) and the roll number is derived from the local part:
 
 ```json
 {
   "name": "Aarav Sharma",
-  "rollNo": "CS21B001",
+  "email": "cs21b001@college.ac.in",
   "className": "B.Tech CSE 3A",
   "password": "Password@123"
 }
 ```
+
+`className` is optional. Any other domain → **400** `VALIDATION_ERROR` ("Use your college email in
+the form rollno@college.ac.in").
 
 Staff (invite code required, 403 otherwise):
 
@@ -52,13 +56,11 @@ Staff (invite code required, 403 otherwise):
 
 ### `POST /auth/login`
 
-Students (roll number + class):
+One payload for every role — the account's email identifies the person:
 
 ```json
-{ "rollNo": "CS21B001", "className": "B.Tech CSE 3A", "password": "Student@123" }
+{ "email": "cs21b001@college.ac.in", "password": "Student@123" }
 ```
-
-Staff (email):
 
 ```json
 { "email": "librarian@seatsync.dev", "password": "Librarian@123" }
@@ -213,7 +215,7 @@ Failure examples:
 | GET | `/bookings/mine?status=` | own bookings, newest first |
 | GET | `/bookings/:id` | owner or staff |
 | POST | `/bookings/:id/cancel` | `{ "reason": "..." }` optional; owner or staff |
-| POST | `/bookings/:id/check-in` | owner; only from `start` until `end` |
+| POST | `/bookings/:id/check-in` | owner; only inside the ±10 min reporting window around `start` |
 | PATCH | `/bookings/:id/extend` | `{ "end": "...", "tzOffset": 0 }`; revalidates all rules |
 
 ---
@@ -307,6 +309,7 @@ Approval immediately unlocks booking in that zone for the member.
 | --- | --- | --- | --- |
 | GET | `/announcements` | auth | active updates, pinned first |
 | GET | `/admin/announcements` | staff | all updates |
+| GET | `/admin/announcement-suggestions` | staff | canned notices the librarian can load, edit and publish |
 | POST | `/admin/announcements` | staff | `{ title, body, pinned?, expiresAt? }` |
 | PUT | `/admin/announcements/:id` | staff | partial |
 | DELETE | `/admin/announcements/:id` | staff | |

@@ -78,6 +78,7 @@ export const api = {
   announcements: {
     list: () => unwrap(http.get('/announcements')),
     adminList: () => unwrap(http.get('/admin/announcements')),
+    suggestions: () => unwrap(http.get('/admin/announcement-suggestions')),
     create: (payload) => unwrap(http.post('/admin/announcements', payload)),
     update: (id, payload) => unwrap(http.put(`/admin/announcements/${id}`, payload)),
     remove: (id) => unwrap(http.delete(`/admin/announcements/${id}`)),

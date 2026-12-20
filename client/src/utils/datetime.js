@@ -65,13 +65,26 @@ export function roundUpToQuarter(date) {
   return d;
 }
 
-/** Default booking window: next quarter hour, +1 hour. */
+/** Members must reserve a seat at least this long before the session starts. */
+export const BOOKING_LEAD_MINUTES = 60;
+/** Minimum length of one library session. */
+export const MIN_SESSION_MINUTES = 60;
+/** Reporting time is tolerated this many minutes either side of the start. */
+export const CHECK_IN_WINDOW_MINUTES = 10;
+
+/** First instant a booking may start: now + lead time, rounded up. */
+export function nextBookableStart() {
+  return roundUpToQuarter(new Date(Date.now() + BOOKING_LEAD_MINUTES * 60000));
+}
+
+/** Default booking window: an hour from now, for one hour. */
 export function defaultBookingWindow() {
-  const start = roundUpToQuarter(new Date());
+  const start = nextBookableStart();
+  const end = new Date(start.getTime() + MIN_SESSION_MINUTES * 60000);
   return {
     date: toLocalDateInput(start),
     startTime: `${pad(start.getHours())}:${pad(start.getMinutes())}`,
-    endTime: `${pad((start.getHours() + 1) % 24)}:${pad(start.getMinutes())}`,
+    endTime: `${pad(end.getHours())}:${pad(end.getMinutes())}`,
   };
 }
 

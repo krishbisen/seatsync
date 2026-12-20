@@ -14,7 +14,7 @@ const { bucketsFor, floorToBucket } = require('../utils/time');
 const DEMO_USERS = [
   {
     name: 'Aarav Sharma',
-    email: 'student@seatsync.dev',
+    email: 'cs21b001@college.ac.in',
     rollNo: 'CS21B001',
     className: 'B.Tech CSE 3A',
     password: 'Student@123',
@@ -23,7 +23,7 @@ const DEMO_USERS = [
   },
   {
     name: 'Diya Nair',
-    email: 'student2@seatsync.dev',
+    email: 'cs21b002@college.ac.in',
     rollNo: 'CS21B002',
     className: 'B.Tech CSE 3A',
     password: 'Student@123',
@@ -53,7 +53,7 @@ const ZONES_SPEC = [
     type: 'reading_hall',
     color: '#38bdf8',
     bookingMode: 'seat',
-    rules: { maxDurationMins: 240, minDurationMins: 30, requiresApproval: false },
+    rules: { maxDurationMins: 240, minDurationMins: 60, requiresApproval: false },
     cols: [0, 1, 2, 3],
   },
   {
@@ -62,7 +62,7 @@ const ZONES_SPEC = [
     type: 'silent_zone',
     color: '#a78bfa',
     bookingMode: 'seat',
-    rules: { maxDurationMins: 180, minDurationMins: 30, requiresApproval: false },
+    rules: { maxDurationMins: 180, minDurationMins: 60, requiresApproval: false },
     cols: [5, 6, 7, 8, 9],
   },
   {
@@ -71,7 +71,7 @@ const ZONES_SPEC = [
     type: 'computer_lab',
     color: '#34d399',
     bookingMode: 'seat',
-    rules: { maxDurationMins: 120, minDurationMins: 30, requiresApproval: false },
+    rules: { maxDurationMins: 120, minDurationMins: 60, requiresApproval: false },
     cols: [0, 1, 2, 3],
   },
   {
@@ -109,8 +109,12 @@ async function seedDatabase({ force = false } = {}) {
       settings: {
         maxHoursPerDay: 6,
         maxDurationMins: 240,
-        minDurationMins: 30,
-        graceMinutes: 15,
+        // Members must stay at least an hour, book an hour ahead, and check in
+        // within ten minutes either side of the start.
+        minDurationMins: 60,
+        minLeadMinutes: 60,
+        checkInWindowMins: 10,
+        graceMinutes: 10,
         strikeLimit: 3,
         suspensionHours: 24,
         strikeWindowDays: 30,

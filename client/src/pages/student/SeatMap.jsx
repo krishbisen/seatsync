@@ -7,6 +7,8 @@ import { useSeats } from '../../hooks/useSeats';
 import { useToast } from '../../context/ToastContext';
 import {
   SEAT_STATUS_META,
+  BOOKING_LEAD_MINUTES,
+  MIN_SESSION_MINUTES,
   addMinutesToTime,
   buildTimeOptions,
   defaultBookingWindow,
@@ -17,7 +19,7 @@ import {
 } from '../../utils/datetime';
 
 const FEATURES = ['power', 'window', 'quiet', 'monitor', 'ergonomic'];
-const DURATIONS = [30, 60, 90, 120, 180, 240];
+const DURATIONS = [60, 90, 120, 180, 240];
 
 export default function SeatMap() {
   const toast = useToast();
@@ -86,7 +88,13 @@ export default function SeatMap() {
     if (startDate.toDateString() !== endDate.toDateString()) {
       return 'Bookings must end before midnight';
     }
-    if (startDate.getTime() < Date.now() - 5 * 60000) return 'Pick a start time in the future';
+    // Seats are reserved in advance: at least an hour before the session.
+    if (startDate.getTime() < Date.now() + (BOOKING_LEAD_MINUTES - 1) * 60000) {
+      return `Reserve at least ${BOOKING_LEAD_MINUTES} minutes before the start time`;
+    }
+    if (Math.round((endDate - startDate) / 60000) < MIN_SESSION_MINUTES) {
+      return `The shortest session is ${MIN_SESSION_MINUTES} minutes`;
+    }
     return null;
   })();
 
@@ -227,7 +235,9 @@ export default function SeatMap() {
                 <option key={time} value={time}>{time}</option>
               ))}
             </select>
-            <p className="mt-1 text-[11px] text-slate-500">Library hours {openTime}–{closeTime}</p>
+            <p className="mt-1 text-[11px] text-slate-500">
+              Library hours {openTime}–{closeTime} · book at least {BOOKING_LEAD_MINUTES} min ahead
+            </p>
           </div>
           <div className="sm:col-span-2">
             <span className="label">Duration</span>

@@ -1,10 +1,21 @@
-import { formatDate, formatTimeRange, durationLabel } from '../../utils/datetime';
+import {
+  formatDate,
+  formatTime,
+  formatTimeRange,
+  durationLabel,
+  CHECK_IN_WINDOW_MINUTES,
+} from '../../utils/datetime';
 import StatusPill from '../common/StatusPill';
 
 export default function MyBookingCard({ booking, onCancel, onCheckIn, onExtend, busy }) {
+  const now = Date.now();
+  const startMs = new Date(booking.start).getTime();
   const isActive = ['booked', 'checked_in'].includes(booking.status);
-  const canCheckIn =
-    booking.status === 'booked' && new Date(booking.start) <= new Date() && new Date(booking.end) > new Date();
+  // Reporting time is tolerated ±checkInWindowMins around the start.
+  const opensAt = startMs - CHECK_IN_WINDOW_MINUTES * 60000;
+  const closesAt = startMs + CHECK_IN_WINDOW_MINUTES * 60000;
+  const canCheckIn = booking.status === 'booked' && now >= opensAt && now <= closesAt;
+  const windowMissed = booking.status === 'booked' && now > closesAt;
 
   return (
     <article className="card card-pad">
@@ -29,7 +40,15 @@ export default function MyBookingCard({ booking, onCancel, onCheckIn, onExtend, 
       </div>
 
       {isActive && (
-        <div className="mt-4 flex flex-wrap gap-2">
+        <>
+          {booking.status === 'booked' && (
+            <p className={`mt-3 text-xs ${windowMissed ? 'text-rose-300' : 'text-slate-400'}`}>
+              Check in between {formatTime(opensAt)} and {formatTime(closesAt)} (±
+              {CHECK_IN_WINDOW_MINUTES} min of the start).
+              {windowMissed ? ' The window has closed — this seat will be released.' : ''}
+            </p>
+          )}
+          <div className="mt-4 flex flex-wrap gap-2">
           {canCheckIn && (
             <button
               type="button"
@@ -58,7 +77,8 @@ export default function MyBookingCard({ booking, onCancel, onCheckIn, onExtend, 
           >
             Cancel
           </button>
-        </div>
+          </div>
+        </>
       )}
     </article>
   );

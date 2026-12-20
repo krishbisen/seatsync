@@ -42,7 +42,7 @@ describe('booking rules (unit)', () => {
 
   beforeEach(async () => {
     library = await freshLibrary();
-    student = await User.findByEmail('student@seatsync.dev');
+    student = await User.findByEmail('cs21b001@college.ac.in');
     seats = await seatsForBookings(6);
   });
 
@@ -100,7 +100,7 @@ describe('booking rules (unit)', () => {
       end: new Date(base.getTime() + 60 * 60000).toISOString(),
     });
 
-    const otherStudent = await User.findByEmail('student2@seatsync.dev');
+    const otherStudent = await User.findByEmail('cs21b002@college.ac.in');
     await expect(
       bookingService.createBooking({
         user: otherStudent,
@@ -139,7 +139,7 @@ describe('booking rules (unit)', () => {
       user: student,
       resourceId: seats[2]._id,
       start: base.toISOString(),
-      end: new Date(base.getTime() + 45 * 60000).toISOString(),
+      end: new Date(base.getTime() + 60 * 60000).toISOString(),
     });
 
     await expect(
@@ -147,7 +147,7 @@ describe('booking rules (unit)', () => {
         user: student,
         resourceId: seats[3]._id,
         start: new Date(base.getTime() + 3 * 3600000).toISOString(),
-        end: new Date(base.getTime() + 3 * 3600000 + 45 * 60000).toISOString(),
+        end: new Date(base.getTime() + 3 * 3600000 + 60 * 60000).toISOString(),
       })
     ).rejects.toMatchObject({ status: 429, code: 'RATE_LIMITED' });
   });
@@ -175,7 +175,7 @@ describe('booking rules (unit)', () => {
       end: new Date(base.getTime() + 60 * 60000).toISOString(),
     });
 
-    const otherStudent = await User.findByEmail('student2@seatsync.dev');
+    const otherStudent = await User.findByEmail('cs21b002@college.ac.in');
     const view = await bookingService.availability({
       floorId: seats[0].floorId,
       start: base.toISOString(),
@@ -198,7 +198,7 @@ describe('booking rules (unit)', () => {
       resourceId: seats[0]._id,
       start: start.toISOString(),
       end: new Date(start.getTime() + 120 * 60000).toISOString(),
-      now: new Date(start.getTime() - 10 * 60000),
+      now: new Date(start.getTime() - 90 * 60000),
     });
 
     const result = await runAutoRelease(new Date(start.getTime() + 60 * 60000));

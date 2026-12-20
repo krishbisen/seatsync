@@ -45,7 +45,7 @@ describe('library timezone and booking policy', () => {
 
   beforeEach(async () => {
     await fresh();
-    student = await User.findByEmail('student@seatsync.dev');
+    student = await User.findByEmail('cs21b001@college.ac.in');
     librarian = await User.findByEmail('librarian@seatsync.dev');
   });
 
@@ -163,5 +163,83 @@ describe('library timezone and booking policy', () => {
       ...window,
     });
     expect(booking.status).toBe('booked');
+  });
+
+  test('a session shorter than the one-hour minimum is rejected', async () => {
+    const seat = await freeSeat();
+    await expect(
+      bookingService.createBooking({
+        user: student,
+        resourceId: seat._id,
+        ...range(localTomorrowAt(9), 30),
+      })
+    ).rejects.toMatchObject({
+      status: 400,
+      message: expect.stringContaining('Minimum booking length is 60'),
+    });
+  });
+
+  test('a seat must be reserved at least an hour before the session', async () => {
+    const seat = await freeSeat();
+    const start = localTomorrowAt(10);
+    await expect(
+      bookingService.createBooking({
+        user: student,
+        resourceId: seat._id,
+        ...range(start, 60),
+        // Only 20 minutes of notice: rejected by the lead-time rule.
+        now: new Date(start.getTime() - 20 * 60000),
+      })
+    ).rejects.toMatchObject({
+      status: 400,
+      message: expect.stringContaining('at least 60 minutes before the start'),
+    });
+  });
+
+  test('check-in opens 10 minutes before the start and is refused earlier', async () => {
+    const seat = await freeSeat();
+    const start = localTomorrowAt(11);
+    const booking = await bookingService.createBooking({
+      user: student,
+      resourceId: seat._id,
+      ...range(start, 60),
+    });
+
+    await expect(
+      bookingService.checkInBooking({
+        bookingId: booking._id,
+        user: student,
+        now: new Date(start.getTime() - 30 * 60000),
+      })
+    ).rejects.toMatchObject({ status: 400, message: expect.stringContaining('Check-in opens at') });
+
+    await expect(
+      bookingService.checkInBooking({
+        bookingId: booking._id,
+        user: student,
+        now: new Date(start.getTime() - 5 * 60000),
+      })
+    ).resolves.toMatchObject({ status: 'checked_in' });
+  });
+
+  test('check-in is refused once the 10-minute window has closed', async () => {
+    const seat = await freeSeat();
+    const start = localTomorrowAt(13);
+    const booking = await bookingService.createBooking({
+      user: student,
+      resourceId: seat._id,
+      ...range(start, 60),
+    });
+
+    await expect(
+      bookingService.checkInBooking({
+        bookingId: booking._id,
+        user: student,
+        now: new Date(start.getTime() + 20 * 60000),
+      })
+    ).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining('check-in window closed'),
+    });
   });
 });

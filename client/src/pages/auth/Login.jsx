@@ -8,28 +8,31 @@ const TABS = [
   { key: 'staff', label: 'Librarian', hint: 'Library staff and administrators' },
 ];
 
+// Students sign in with their college email, e.g. cs21b001@college.ac.in
+const COLLEGE_DOMAIN = import.meta.env.VITE_COLLEGE_EMAIL_DOMAIN || 'college.ac.in';
+const collegeEmailPattern = new RegExp(`^[^@\\s]+@${COLLEGE_DOMAIN.replace(/\./g, '\\.')}$`, 'i');
+
 export default function Login() {
   const { login, busy } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
   const location = useLocation();
   const [mode, setMode] = useState('member');
-  const [form, setForm] = useState({ rollNo: '', className: '', email: '', password: '' });
+  const [form, setForm] = useState({ email: '', password: '' });
   const [error, setError] = useState(null);
 
   const submit = async (event) => {
     event.preventDefault();
     setError(null);
+    const email = form.email.trim().toLowerCase();
+
+    if (mode === 'member' && !collegeEmailPattern.test(email)) {
+      setError(`Use your college email, for example cs21b001@${COLLEGE_DOMAIN}`);
+      return;
+    }
+
     try {
-      const credentials =
-        mode === 'staff'
-          ? { email: form.email.trim(), password: form.password }
-          : {
-              rollNo: form.rollNo.trim(),
-              className: form.className.trim(),
-              password: form.password,
-            };
-      const user = await login(credentials);
+      const user = await login({ email, password: form.password });
       toast.success(`Welcome back, ${user.name.split(' ')[0]}`);
       const target =
         location.state?.from || (['librarian', 'admin'].includes(user.role) ? '/admin' : '/');
@@ -105,47 +108,28 @@ export default function Login() {
         </div>
 
         <form onSubmit={submit} className="mt-5 space-y-4">
-          {mode === 'staff' ? (
-            <div>
-              <label className="label" htmlFor="email">Staff email</label>
-              <input
-                id="email"
-                type="email"
-                className="input"
-                autoComplete="email"
-                required
-                value={form.email}
-                onChange={(event) => setForm({ ...form, email: event.target.value })}
-                placeholder="librarian@college.edu"
-              />
-            </div>
-          ) : (
-            <>
-              <div>
-                <label className="label" htmlFor="rollNo">Roll number</label>
-                <input
-                  id="rollNo"
-                  className="input uppercase"
-                  required
-                  autoCapitalize="characters"
-                  value={form.rollNo}
-                  onChange={(event) => setForm({ ...form, rollNo: event.target.value })}
-                  placeholder="CS21B001"
-                />
-              </div>
-              <div>
-                <label className="label" htmlFor="className">Class</label>
-                <input
-                  id="className"
-                  className="input"
-                  required
-                  value={form.className}
-                  onChange={(event) => setForm({ ...form, className: event.target.value })}
-                  placeholder="B.Tech CSE 3A"
-                />
-              </div>
-            </>
-          )}
+          <div>
+            <label className="label" htmlFor="email">
+              {mode === 'staff' ? 'Staff email' : 'College email'}
+            </label>
+            <input
+              id="email"
+              type="email"
+              className="input"
+              autoComplete={mode === 'staff' ? 'email' : 'username'}
+              autoCapitalize="none"
+              spellCheck={false}
+              required
+              value={form.email}
+              onChange={(event) => setForm({ ...form, email: event.target.value })}
+              placeholder={mode === 'staff' ? 'librarian@college.ac.in' : `cs21b001@${COLLEGE_DOMAIN}`}
+            />
+            <p className="mt-1 text-[11px] text-slate-500">
+              {mode === 'staff'
+                ? 'Use the staff email issued by your library.'
+                : `Fixed format: your roll number @${COLLEGE_DOMAIN}`}
+            </p>
+          </div>
           <div>
             <label className="label" htmlFor="password">
               Password
@@ -194,7 +178,8 @@ export default function Login() {
             </p>
           )}
           <p className="text-xs text-slate-500">
-            Accounts are created by your library. Contact the front desk if you cannot sign in.
+            Use your college email ({`rollno@${COLLEGE_DOMAIN}`}) and password. Staff sign in from
+            the Librarian tab.
           </p>
         </div>
       </section>
