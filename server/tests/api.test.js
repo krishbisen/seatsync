@@ -67,6 +67,42 @@ describe('auth API', () => {
     });
     expect(res.status).toBe(403);
   });
+
+  test('staff sign in with the invite code and get an account on first use', async () => {
+    const res = await request(app).post('/api/auth/login').send({
+      email: 'new.staff@college.ac.in',
+      password: 'Password@123',
+      inviteCode: 'SEATSYNC-LIB',
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.data.user.role).toBe('librarian');
+    expect(res.body.data.user.email).toBe('new.staff@college.ac.in');
+    expect(res.body.data.token).toBeTruthy();
+
+    // The same credentials work afterwards without the code.
+    const again = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'new.staff@college.ac.in', password: 'Password@123' });
+    expect(again.status).toBe(200);
+  });
+
+  test('a wrong invite code is rejected and creates no account', async () => {
+    const res = await request(app).post('/api/auth/login').send({
+      email: 'bad.staff@college.ac.in',
+      password: 'Password@123',
+      inviteCode: 'nope',
+    });
+    expect(res.status).toBe(403);
+  });
+
+  test('the invite code cannot elevate a student account', async () => {
+    const res = await request(app).post('/api/auth/login').send({
+      email: 'cs21b001@college.ac.in',
+      password: 'Student@123',
+      inviteCode: 'SEATSYNC-LIB',
+    });
+    expect(res.status).toBe(403);
+  });
 });
 describe('seat map + booking API', () => {
   test('lists floors with nested zones', async () => {

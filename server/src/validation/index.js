@@ -42,9 +42,11 @@ const registerSchema = z.union([
 ]);
 
 // One form for everybody: the email identifies the account and its role.
+// `inviteCode` is optional and only needed by staff signing in for the first time.
 const loginSchema = z.object({
-  email: z.string().trim().toLowerCase().email('Enter your email address'),
+  email: z.string().trim().toLowerCase().email('Enter your email address').max(120),
   password: z.string().min(1, 'Password is required'),
+  inviteCode: z.string().trim().min(1).max(64).optional(),
 });
 
 const floorSchema = z.object({

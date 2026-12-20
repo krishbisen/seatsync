@@ -104,8 +104,55 @@ async function registerStaff({ name, email, password, inviteCode }) {
   return { user: User.publicView(user), token: signToken(user) };
 }
 
-async function login({ email, password }) {
-  const user = await User.findByEmail(email);
+/** "library.head" -> "Library Head", for accounts created from an email address. */
+function nameFromEmail(email) {
+  const local = String(email).split('@')[0];
+  return local
+    .split(/[._-]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
+/**
+ * One sign-in path for everyone.
+ *
+ * Students and existing staff sign in with email + password. A staff member who
+ * has never signed in can pass the librarian invite code instead of an account:
+ * the first successful use creates their librarian account, later uses just
+ * verify the code alongside the password.
+ */
+async function login({ email, password, inviteCode }) {
+  const normalisedEmail = String(email).trim().toLowerCase();
+  let user = await User.findByEmail(normalisedEmail);
+
+  if (inviteCode) {
+    if (!safeEqual(inviteCode, env.librarianInviteCode)) {
+      throw new ApiError(403, 'That librarian invite code is not valid', 'FORBIDDEN');
+    }
+    if (!user) {
+      const library = await Library.primary();
+      const created = await User.create({
+        name: nameFromEmail(normalisedEmail),
+        email: normalisedEmail,
+        role: 'librarian',
+        passwordHash: await bcrypt.hash(password, SALT_ROUNDS),
+        libraryId: library?._id || null,
+        memberId: await nextMemberId(),
+        strikes: [],
+        suspendedUntil: null,
+        isApproved: true,
+      });
+      return { user: User.publicView(created), token: signToken(created), createdWithCode: true };
+    }
+    if (user.role === 'student') {
+      throw new ApiError(
+        403,
+        'That email belongs to a student account; the invite code is for library staff',
+        'FORBIDDEN'
+      );
+    }
+  }
 
   const matches = await bcrypt.compare(password, user ? user.passwordHash : DUMMY_HASH);
   if (!user || !matches) {

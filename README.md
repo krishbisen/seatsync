@@ -29,9 +29,14 @@ is disabled unless `SEED_DEMO=true`.
 | Admin | `admin@seatsync.dev` | `Admin@123` |
 
 Students sign in with their **college email** (fixed format `rollno@college.ac.in`, set by
-`COLLEGE_EMAIL_DOMAIN`); staff sign in with the **email** issued by the library. The login screen has
-separate Member / Librarian tabs, and the Member tab rejects any address outside the college domain
-before it ever reaches the API.
+`COLLEGE_EMAIL_DOMAIN`); staff sign in with the **email** issued by the library. There is **one
+combined form** for everybody — no tabs; the email decides whether you land on the student app or the
+librarian dashboard.
+
+A librarian who has no account yet taps **I am staff** on the login form, enters the invite code
+(`LIBRARIAN_INVITE_CODE`) and signs in: the first successful use creates their librarian account, and
+afterwards the same email + password works without the code. A wrong code is rejected (`403`), and a
+student account cannot be elevated with it.
 
 Librarian self-registration requires the invite code from `LIBRARIAN_INVITE_CODE`
 (default `SEATSYNC-LIB`).

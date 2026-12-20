@@ -66,6 +66,16 @@ One payload for every role — the account's email identifies the person:
 { "email": "librarian@seatsync.dev", "password": "Librarian@123" }
 ```
 
+Staff who have no account yet send the invite code instead of an account. The first successful use
+creates the librarian account; later logins work with email + password alone:
+
+```json
+{ "email": "library.head@college.ac.in", "password": "Password@123", "inviteCode": "SEATSYNC-LIB" }
+```
+
+→ `{ user, token, createdWithCode: true }` on first use · **403** for a wrong code, or when the email
+belongs to a student account.
+
 **200** → `{ user, token }` · **401** invalid credentials
 
 ### `GET /auth/me` *(auth)*
