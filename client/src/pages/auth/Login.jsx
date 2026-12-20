@@ -71,7 +71,7 @@ export default function Login() {
           </span>
           <div>
             <h2 className="text-xl font-bold text-white">Sign in to SeatSync</h2>
-            <p className="text-xs text-slate-500">Class, roll number and your name</p>
+            <p className="text-xs text-slate-500">Class, roll number, name and your PIN</p>
           </div>
         </div>
         <form onSubmit={submit} className="mt-5 space-y-4">

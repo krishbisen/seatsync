@@ -88,8 +88,53 @@ export default function AdminBookings() {
       {loading ? (
         <Loader label="Loading bookings…" rows={4} />
       ) : (
-        <section className="card overflow-x-auto">
-          <table className="table-base">
+        <>
+          {/* Phones: a stacked card per booking. Six table columns do not fit on a
+             360px screen without becoming unreadable. */}
+          <div className="space-y-3 md:hidden">
+            {rows.map((booking) => (
+              <article key={`m-${booking._id}`} className="card card-pad">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-slate-100">{booking.userName}</p>
+                    <p className="truncate text-xs text-slate-500">
+                      {booking.seatLabel || 'Room'} · {booking.zoneName}
+                    </p>
+                  </div>
+                  <StatusPill status={booking.status} />
+                </div>
+                <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                  <div>
+                    <dt className="text-slate-500">When</dt>
+                    <dd className="text-slate-300">{formatDate(booking.start)}</dd>
+                    <dd className="text-slate-400">{formatTimeRange(booking.start, booking.end)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500">Duration</dt>
+                    <dd className="text-slate-300">{durationLabel(booking.durationMins)}</dd>
+                  </div>
+                </dl>
+                {['booked', 'checked_in'].includes(booking.status) && (
+                  <button
+                    type="button"
+                    className="btn-danger btn-sm mt-3 w-full"
+                    onClick={() => cancel(booking)}
+                    disabled={busy}
+                  >
+                    Cancel booking
+                  </button>
+                )}
+              </article>
+            ))}
+            {!rows.length && (
+              <p className="card card-pad text-center text-sm text-slate-500">
+                No bookings match these filters.
+              </p>
+            )}
+          </div>
+
+          <section className="card hidden overflow-x-auto md:block">
+            <table className="table-base">
             <thead>
               <tr>
                 <th>Member</th>
@@ -140,8 +185,9 @@ export default function AdminBookings() {
                 </tr>
               )}
             </tbody>
-          </table>
-        </section>
+            </table>
+          </section>
+        </>
       )}
 
       {meta && meta.pages > 1 && (

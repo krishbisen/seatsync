@@ -62,13 +62,15 @@ A member in another timezone would see the window shifted.
 
 - **Upgrade:** send `date` + `HH:MM` and let the server resolve the instant in the library timezone.
 
-## 8. Screenshots and demo recording
+## 8. Screenshots
 
 `docs/screenshots/` holds six captures from the current build (librarian sign-in, student home,
-librarian dashboard, map editor, members, reports) and a short walkthrough recording, all linked from
-the README. Captures are only kept if they match the shipped UI — the earlier seat-map and booking-modal
-stills showed the old 24-hour time pills and were removed rather than left in place; those two screens
-are covered by the recording.
+librarian dashboard, map editor, members, reports), all linked from the README. Captures are only kept
+if they match the shipped UI — the earlier seat-map and booking-modal stills showed the old 24-hour
+time pills and were removed rather than left in place.
+
+There is no committed screen recording: the demonstration video is kept out of the repository to avoid
+bloating it, and is produced separately for the submission.
 
 ## 9. Client tests are missing
 

@@ -85,7 +85,9 @@ body {
   }
 
   .table-base {
-    @apply w-full border-collapse text-left text-sm;
+    /* Below ~640px a six-column table cannot stay readable, so it scrolls inside
+       its card instead of squeezing every cell. */
+    @apply w-full min-w-[640px] border-collapse text-left text-sm;
   }
 
   .table-base thead th {

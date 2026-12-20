@@ -96,11 +96,9 @@ All captures below are from the current build (12-hour clock, 6 AM–11 PM windo
 | --- | --- |
 | ![Members](docs/screenshots/members.png) | ![Reports](docs/screenshots/reports.png) |
 
-**Screen recording:** [docs/screenshots/demo-walkthrough.mp4](docs/screenshots/demo-walkthrough.mp4) —
-student booking flow and the librarian tools.
-
-> The student seat map and the booking-confirm modal are covered by the recording rather than a still,
-> so the screenshots cannot drift out of date with the time-picker changes.
+> The student seat map and the booking-confirm modal are not captured as stills — they change with
+> every time-picker tweak — so they are omitted rather than left out of date. Open the app at
+> `/map` to see them.
 
 
 
