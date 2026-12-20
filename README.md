@@ -31,9 +31,24 @@ seeding is disabled unless `SEED_DEMO=true`.
 name — no password, no tabs, no invite code. The server matches all three against the roster and
 issues the same JWT as before.
 
-Staff (librarian/admin) accounts still authenticate with **email + password** at
-`POST /api/auth/login`, which is how the seed, scripts and the API are exercised. Staff screens are
-not exposed on the login page in this build.
+Librarians and admins sign in at **`/staff`** (a link sits at the bottom of the student login page)
+with the email and password issued by the library. That is the door to every editing screen.
+
+### What a librarian can add or change
+
+| Screen (sidebar) | What it does |
+| --- | --- |
+| **Map editor** | add/erase seats, paint zones, walls, tables and doors on a floor grid, bulk-add seat rows, resize the grid, save the whole floor |
+| **Zones** | create/edit zones, per-zone rules (max duration, minimum duration, approval required, opening hours), delete empty zones |
+| **Updates** | publish, pin, edit and delete the daily college notices students see on their dashboard, starting from six ready-made suggestions |
+| **Approvals** | approve or reject access requests for approval-gated zones |
+| **Bookings** | read every booking, filter it, cancel a booking on a member's behalf |
+| **Members** | search members, see strikes and suspensions, suspend or reinstate |
+| **Settings** | open hours, daily cap, minimum/maximum session length, lead time, check-in window, strike policy, exam mode |
+| **Reports** | 7-day bookings, hourly load, per-zone utilisation |
+
+Everything above is written to the audit log (`GET /api/admin/audit-logs`) with the staff member's
+name, so data changes are traceable.
 
 ---
 

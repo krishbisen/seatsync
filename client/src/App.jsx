@@ -5,6 +5,7 @@ import { AuthProvider } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 
 import Login from './pages/auth/Login';
+import StaffLogin from './pages/auth/StaffLogin';
 import Register from './pages/auth/Register';
 import Home from './pages/student/Home';
 import SeatMap from './pages/student/SeatMap';
@@ -29,6 +30,7 @@ export default function App() {
         <BrowserRouter>
           <Routes>
             <Route path="/login" element={<Login />} />
+            <Route path="/staff" element={<StaffLogin />} />
             <Route path="/register" element={<Register />} />
 
             <Route element={<ProtectedRoute />}>

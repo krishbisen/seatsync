@@ -132,6 +132,11 @@ export default function Login() {
           <p className="text-xs text-slate-500">
             No password needed — your class, roll number and name identify you.
           </p>
+          <p className="pt-1 text-center text-xs">
+            <Link to="/staff" className="text-slate-400 hover:text-sky-300">
+              Librarian / staff sign-in →
+            </Link>
+          </p>
         </div>
       </section>
     </div>
