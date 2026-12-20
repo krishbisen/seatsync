@@ -174,6 +174,7 @@ const settingsSchema = z.object({
   settings: z
     .object({
       maxHoursPerDay: z.coerce.number().min(0.5).max(24).optional(),
+      maxBookingsPerDay: z.coerce.number().int().min(1).max(20).optional(),
       maxDurationMins: z.coerce.number().int().min(15).max(720).optional(),
       minDurationMins: z.coerce.number().int().min(15).max(480).optional(),
       graceMinutes: z.coerce.number().int().min(0).max(120).optional(),

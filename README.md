@@ -44,7 +44,7 @@ with the email and password issued by the library. That is the door to every edi
 | **Approvals** | approve or reject access requests for approval-gated zones |
 | **Bookings** | read every booking, filter it, cancel a booking on a member's behalf |
 | **Members** | search members, see strikes and suspensions, suspend or reinstate |
-| **Settings** | open hours, daily cap, minimum/maximum session length, lead time, check-in window, strike policy, exam mode |
+| **Settings** | open hours, daily cap, bookings per day, minimum/maximum session length, lead time, check-in window, strike policy, exam mode |
 | **Reports** | 7-day bookings, hourly load, per-zone utilisation |
 
 Everything above is written to the audit log (`GET /api/admin/audit-logs`) with the staff member's
@@ -62,7 +62,7 @@ name, so data changes are traceable.
 | Configurable library | Library settings (open hours, daily cap, grace, strike rules, exam mode), floors, zones with per-zone rules, seats |
 | Map editor | CSS-grid editor: add/erase seats, block seats, paint zones, walls, tables, doors, bulk seat rows, resize grid, save the whole floor in one PUT |
 | Student map | Floor tabs, zone chips, feature filter, date + **hour/minute/AM-PM pickers**, live availability colours, legend, zone rules panel. Booking window is clamped to the library's 06:00–23:00 hours and every time is shown as 12-hour (e.g. `9:30 AM`) |
-| Booking engine | Server-side rules: 1-hour minimum session, 1-hour minimum lead time, ±10 min reporting window, duration caps, open hours, daily cap, approval zones, blocked seats, double-booking prevention, same-user overlap prevention, extend, cancel, check-in |
+| Booking engine | Server-side rules: 1-hour minimum session, 1-hour minimum lead time, ±10 min reporting window, duration caps, open hours, daily cap, **3 bookings per day per member (resets at midnight)**, approval zones, blocked seats, double-booking prevention, same-user overlap prevention, extend, cancel, check-in |
 | Concurrency | 15-minute bucket slots with a uniqueness check inside a serialized critical section; partial overlaps are impossible |
 | Fair use | No-show detection after the grace period, strike decay by age, automatic suspension at the strike limit, late-cancel strikes, active-booking caps, advance-booking window |
 | Security | Helmet headers, rate limits on auth and booking writes, timing-safe invite check, JWT algorithm/issuer pinning, production secret guards, no demo seeding in production |
@@ -276,7 +276,7 @@ All rules are enforced server-side in `services/bookingService.js`:
 2. rule precedence — **library defaults → zone rules → exam mode (wins last)**;
 3. **at least one hour of notice** before the session starts, and **sessions are at least 60 minutes** long;
 4. duration no longer than the zone maximum, inside open hours, on one calendar day;
-5. daily minute cap for the user's local day;
+5. daily minute cap for the user's local day, plus a **daily booking quota** (`maxBookingsPerDay`, default 3) that resets at midnight in the library timezone;
 6. suspension and required-approval checks;
 7. friendly overlap checks (seat and same-resource-type user overlap);
 8. **bucket lock** — the booking is expanded into 15-minute buckets and written inside a serialized
@@ -300,7 +300,7 @@ A background sweep (`jobs/autoRelease.js`, every `AUTO_RELEASE_INTERVAL_MS`) doe
 npm test
 ```
 
-47 tests across four suites:
+48 tests across four suites:
 
 | Suite | Covers |
 | --- | --- |

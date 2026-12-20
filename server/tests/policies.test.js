@@ -252,4 +252,42 @@ describe('library timezone and booking policy', () => {
       message: expect.stringContaining('check-in window closed'),
     });
   });
+
+  test('a member gets 3 bookings per day and a fresh quota the next day', async () => {
+    await layoutService.updateLibrary({
+      settings: { maxBookingsPerDay: 3, maxActiveBookings: 10, maxHoursPerDay: 12 },
+    });
+
+    for (let i = 0; i < 3; i += 1) {
+      const seat = await freeSeat();
+      await bookingService.createBooking({
+        user: student,
+        resourceId: seat._id,
+        ...range(localTomorrowAt(9 + i * 2), 60),
+      });
+    }
+
+    const fourth = await freeSeat();
+    await expect(
+      bookingService.createBooking({
+        user: student,
+        resourceId: fourth._id,
+        ...range(localTomorrowAt(9), 60),
+      })
+    ).rejects.toMatchObject({
+      status: 429,
+      message: expect.stringContaining('quota resets tomorrow'),
+    });
+
+    // The day after is a different quota window, so booking works again.
+    const dayAfter = localTomorrowAt(9);
+    dayAfter.setUTCDate(dayAfter.getUTCDate() + 1);
+    const fifth = await freeSeat();
+    const booking = await bookingService.createBooking({
+      user: student,
+      resourceId: fifth._id,
+      ...range(dayAfter, 60),
+    });
+    expect(booking.status).toBe('booked');
+  });
 });

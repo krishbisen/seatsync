@@ -25,6 +25,9 @@ const strikeService = require('./strikeService');
 
 const DEFAULT_SETTINGS = {
   maxHoursPerDay: 6,
+  // Three sessions per member per day; the count is scoped to the library day,
+  // so it resets by itself at midnight (no job or manual reset needed).
+  maxBookingsPerDay: 3,
   maxDurationMins: 240,
   // A session is at least an hour, booked at least an hour ahead, and the
   // check-in window is ten minutes either side of the start.
@@ -36,7 +39,7 @@ const DEFAULT_SETTINGS = {
   suspensionHours: 24,
   strikeWindowDays: 30,
   maxAdvanceDays: 14,
-  maxActiveBookings: 3,
+  maxActiveBookings: 6,
   lateCancelMins: 30,
   openHours: { open: '06:00', close: '23:00' },
   examMode: { enabled: false, maxDurationMins: 60, maxHoursPerDay: 2 },
@@ -71,6 +74,7 @@ function resolveRules(settings, zone) {
     maxDurationMins: settings.maxDurationMins,
     minDurationMins: settings.minDurationMins,
     maxHoursPerDay: settings.maxHoursPerDay,
+    maxBookingsPerDay: settings.maxBookingsPerDay,
     minLeadMinutes: settings.minLeadMinutes,
     checkInWindowMins: settings.checkInWindowMins,
     graceMinutes: settings.graceMinutes,
@@ -154,6 +158,21 @@ async function bookedMinutesOnDay(userId, dayStart, dayEnd, excludeBookingId) {
     const to = Math.min(new Date(b.end).getTime(), dayEnd.getTime());
     return total + Math.max(0, Math.round((to - from) / MINUTE));
   }, 0);
+}
+
+/**
+ * Sessions the member already holds on that library day. Cancellations are not
+ * counted, so giving a seat back frees the quota for the same day. Because the
+ * window is the library-local day, the quota resets at midnight by itself.
+ */
+async function bookingsOnDay(userId, dayStart, dayEnd, excludeBookingId) {
+  const filter = {
+    userId,
+    status: { $in: QUOTA_STATUSES },
+    start: { $gte: dayStart.toISOString(), $lt: dayEnd.toISOString() },
+  };
+  if (excludeBookingId) filter._id = { $ne: excludeBookingId };
+  return Booking.collection.count(filter);
 }
 
 async function decorate(booking) {
@@ -279,6 +298,18 @@ async function createBooking({
   const startIso = startDate.toISOString();
   const endIso = endDate.toISOString();
 
+  // Daily quota first: at most three sessions per member per library day, so
+  // this is the rule members actually meet. It is re-checked inside the lock.
+  const quotaBounds = dayBoundsInZone(startDate, timeZone);
+  const bookedThatDay = await bookingsOnDay(user._id, quotaBounds.start, quotaBounds.end);
+  if (bookedThatDay >= rules.maxBookingsPerDay) {
+    throw new ApiError(
+      429,
+      `You have used all ${rules.maxBookingsPerDay} bookings for that day — the quota resets tomorrow`,
+      'RATE_LIMITED'
+    );
+  }
+
   const activeCount = await Booking.countForUser(user._id, {
     status: { $in: Booking.ACTIVE_STATUSES },
     end: { $gt: now.toISOString() },
@@ -315,6 +346,15 @@ async function createBooking({
         `Daily limit of ${rules.maxHoursPerDay}h reached (you have ${Math.round(
           used / 60
         )}h booked that day)`,
+        'RATE_LIMITED'
+      );
+    }
+    // Re-check the daily booking quota inside the lock so two racing requests
+    // cannot both take the third slot.
+    if ((await bookingsOnDay(user._id, dayStart, dayEnd)) >= rules.maxBookingsPerDay) {
+      throw new ApiError(
+        429,
+        `You have used all ${rules.maxBookingsPerDay} bookings for that day — the quota resets tomorrow`,
         'RATE_LIMITED'
       );
     }

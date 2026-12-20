@@ -125,6 +125,7 @@ export default function Settings() {
           <div className="grid gap-3 sm:grid-cols-2">
             {[
               ['maxHoursPerDay', 'Daily cap (hours)', 0.5, 24],
+              ['maxBookingsPerDay', 'Max bookings per day per member', 1, 20],
               ['maxDurationMins', 'Max booking (minutes)', 15, 720],
               ['minDurationMins', 'Min booking (minutes)', 15, 480],
               ['graceMinutes', 'Check-in grace (minutes)', 0, 120],

@@ -108,6 +108,7 @@ async function seedDatabase({ force = false } = {}) {
       openHours: { open: '06:00', close: '23:00' },
       settings: {
         maxHoursPerDay: 6,
+        maxBookingsPerDay: 3,
         maxDurationMins: 240,
         // Members must stay at least an hour, book an hour ahead, and check in
         // within ten minutes either side of the start.
@@ -119,7 +120,7 @@ async function seedDatabase({ force = false } = {}) {
         suspensionHours: 24,
         strikeWindowDays: 30,
         maxAdvanceDays: 14,
-        maxActiveBookings: 3,
+        maxActiveBookings: 6,
         lateCancelMins: 30,
         openHours: { open: '06:00', close: '23:00' },
         examMode: { enabled: false, maxDurationMins: 60, maxHoursPerDay: 2 },

@@ -36,13 +36,14 @@ export default function SeatMap() {
   const [duration, setDuration] = useState(60);
   const [customEnd, setCustomEnd] = useState(initial.endTime);
   const [approvals, setApprovals] = useState([]);
+  const [myBookings, setMyBookings] = useState([]);
   const [requesting, setRequesting] = useState(false);
   const [selectedSeat, setSelectedSeat] = useState(null);
 
   useEffect(() => {
     let active = true;
-    Promise.all([api.floors.list(), api.library.get(), api.access.mine()])
-      .then(([floorData, libraryData, myRequests]) => {
+    Promise.all([api.floors.list(), api.library.get(), api.access.mine(), api.bookings.mine()])
+      .then(([floorData, libraryData, myRequests, myRows]) => {
         if (!active) return;
         const usable = floorData.filter((item) => item.seatCount > 0);
         const list = usable.length ? usable : floorData;
@@ -50,6 +51,7 @@ export default function SeatMap() {
         setLibrary(libraryData);
         if (list[0]) setFloorId(list[0]._id);
         setApprovals(myRequests);
+        setMyBookings(myRows || []);
 
         // Default window: an hour from now, clamped inside the library's hours.
         const window = defaultBookingWindow(
@@ -71,6 +73,15 @@ export default function SeatMap() {
   const zones = floor?.zones || [];
   const openTime = library?.openHours?.open || '06:00';
   const closeTime = library?.openHours?.close || '23:00';
+
+  // Daily booking quota: 3 sessions per member per day, reset at midnight.
+  const dailyLimit = library?.settings?.maxBookingsPerDay ?? 3;
+  const countedStatuses = ['booked', 'checked_in', 'completed', 'no_show'];
+  const todayKey = new Date().toDateString();
+  const usedToday = myBookings.filter(
+    (row) => countedStatuses.includes(row.status) && new Date(row.start).toDateString() === todayKey
+  ).length;
+  const leftToday = Math.max(0, dailyLimit - usedToday);
 
   const startDate = date && startTime ? localDateTime(date, startTime) : null;
   const endDate = startDate
@@ -311,7 +322,7 @@ export default function SeatMap() {
               ))}
             </select>
           </div>
-          <div className="flex items-end">
+          <div className="flex flex-col justify-end gap-1">
             <p className="text-sm text-slate-400">
               {window ? (
                 <>
@@ -322,6 +333,12 @@ export default function SeatMap() {
               ) : (
                 'Choose a valid window to see availability'
               )}
+            </p>
+            <p className={`text-xs ${leftToday === 0 ? 'text-rose-300' : 'text-slate-500'}`}>
+              {usedToday}/{dailyLimit} bookings used today ·{' '}
+              {leftToday === 0
+                ? 'quota reached, it resets tomorrow'
+                : `${leftToday} left before it resets tomorrow`}
             </p>
           </div>
         </div>
