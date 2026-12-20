@@ -3,6 +3,7 @@ const Booking = require('../models/Booking');
 const AuditLog = require('../models/AuditLog');
 const statsService = require('../services/statsService');
 const strikeService = require('../services/strikeService');
+const authService = require('../services/authService');
 const audit = require('../utils/audit');
 const asyncHandler = require('../utils/asyncHandler');
 const ApiError = require('../utils/ApiError');
@@ -72,4 +73,19 @@ const auditLogs = asyncHandler(async (req, res) =>
   sendOk(res, await AuditLog.list(Math.min(Number(req.query.limit) || 50, 200)))
 );
 
-module.exports = { stats, reports, members, suspendMember, unsuspendMember, auditLogs };
+const resetPin = asyncHandler(async (req, res) => {
+  const { user, pin } = await authService.resetPin(req.params.id);
+  audit(req, 'member.pin', req.params.id, { name: user.name });
+  // The plain PIN is shown once, like a password reset.
+  return sendOk(res, { member: user, pin });
+});
+
+module.exports = {
+  stats,
+  reports,
+  members,
+  suspendMember,
+  unsuspendMember,
+  resetPin,
+  auditLogs,
+};

@@ -26,7 +26,8 @@ Error codes: `VALIDATION_ERROR` (400), `UNAUTHENTICATED` (401), `FORBIDDEN` (403
 
 ### `POST /auth/register`
 
-Students register with the same three details they sign in with — no password:
+Students register with name, roll number and class. The API returns the issued 4-digit **PIN once** —
+that is the student's sign-in secret:
 
 ```json
 {
@@ -36,8 +37,8 @@ Students register with the same three details they sign in with — no password:
 }
 ```
 
-`email` and `password` are optional extras: if supplied, the email + password sign-in path also works
-for that account. A duplicate roll number in the same class → **409**.
+→ `{ user, token, pin: "4821" }`. `email`, `password` and an explicit `pin` are optional extras; a
+duplicate roll number in the same class → **409**.
 
 Staff (API only, invite code required, 403 otherwise):
 
@@ -54,10 +55,10 @@ Staff (API only, invite code required, 403 otherwise):
 
 ### `POST /auth/login`
 
-Students sign in with class + roll number + name:
+Students sign in with class + roll number + name + the 4-digit PIN issued by the library:
 
 ```json
-{ "rollNo": "CS21B001", "className": "B.Tech CSE 3A", "name": "Aarav Sharma" }
+{ "rollNo": "CS21B001", "className": "B.Tech CSE 3A", "name": "Aarav Sharma", "pin": "1234" }
 ```
 
 Staff (and scripts) sign in with email + password:
@@ -66,7 +67,7 @@ Staff (and scripts) sign in with email + password:
 { "email": "librarian@seatsync.dev", "password": "Librarian@123" }
 ```
 
-**200** → `{ user, token }` · **401** when the roll/class/name do not match, or credentials are wrong
+**200** → `{ user, token }` · **401** wrong PIN or no matching student · **403** no PIN issued yet
 
 ### `GET /auth/me` *(auth)*
 
@@ -253,7 +254,7 @@ Staff cancel with an optional reason.
 
 Public user projection + `activeBookings`, `activeStrikes`, `isSuspended`.
 
-### `POST /admin/members/:id/suspend` · `POST /admin/members/:id/unsuspend`
+### `POST /admin/members/:id/suspend` · `POST /admin/members/:id/unsuspend` · `POST /admin/members/:id/pin`
 
 `{ "hours": 24 }` (default 24, max 720). Admins cannot be suspended. Unsuspend also clears strikes.
 

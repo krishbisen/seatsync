@@ -44,7 +44,16 @@ async function nextMemberId() {
   return `SS-${highest + 1}`;
 }
 
-async function registerStudent({ name, rollNo, className, email, password }) {
+/** 4-digit PIN, generated when the library does not supply one. */
+function generatePin() {
+  return String(crypto.randomInt(0, 10000)).padStart(4, '0');
+}
+
+async function hashPin(plain) {
+  return bcrypt.hash(String(plain), SALT_ROUNDS);
+}
+
+async function registerStudent({ name, rollNo, className, email, password, pin }) {
   const normalisedRoll = String(rollNo).trim().toUpperCase();
   const normalisedClass = String(className).trim();
   const normalisedEmail = email ? String(email).trim().toLowerCase() : null;
@@ -61,8 +70,9 @@ async function registerStudent({ name, rollNo, className, email, password }) {
   }
 
   const library = await Library.primary();
-  // Roster sign-in does not use a password, but the account keeps a hash so the
-  // email + password path still works for anyone who wants it.
+  // The PIN is the student's sign-in secret. If the form does not choose one we
+  // generate it and hand it back exactly once, like a librarian would.
+  const issuedPin = pin || generatePin();
   const passwordHash = await bcrypt.hash(
     password || crypto.randomBytes(24).toString('hex'),
     SALT_ROUNDS
@@ -74,6 +84,7 @@ async function registerStudent({ name, rollNo, className, email, password }) {
     rollNo: normalisedRoll,
     className: normalisedClass,
     passwordHash,
+    pinHash: await hashPin(issuedPin),
     libraryId: library?._id || null,
     memberId: normalisedRoll,
     strikes: [],
@@ -81,7 +92,7 @@ async function registerStudent({ name, rollNo, className, email, password }) {
     isApproved: true,
   });
 
-  return { user: User.publicView(user), token: signToken(user) };
+  return { user: User.publicView(user), token: signToken(user), pin: issuedPin };
 }
 
 /** Case and extra spaces should not decide whether a member can sign in. */
@@ -90,8 +101,8 @@ function sameName(a, b) {
   return normalise(a) === normalise(b);
 }
 
-/** Student sign-in: class + roll number + name. */
-async function loginWithRoster({ rollNo, className, name }) {
+/** Student sign-in: class + roll number + name + PIN. */
+async function loginWithRoster({ rollNo, className, name, pin }) {
   const user = await User.findByRollNo(rollNo, className);
   if (!user || user.role !== 'student' || !sameName(user.name, name)) {
     throw new ApiError(
@@ -100,10 +111,33 @@ async function loginWithRoster({ rollNo, className, name }) {
       'UNAUTHENTICATED'
     );
   }
+  if (!user.pinHash) {
+    throw new ApiError(
+      403,
+      'No PIN is set for this account yet — ask the librarian to issue one',
+      'FORBIDDEN'
+    );
+  }
+  const pinMatches = await bcrypt.compare(String(pin), user.pinHash);
+  if (!pinMatches) {
+    throw new ApiError(401, 'That PIN is not correct', 'UNAUTHENTICATED');
+  }
   if (user.isApproved === false) {
     throw new ApiError(403, 'Your account is waiting for librarian approval', 'FORBIDDEN');
   }
   return { user: User.publicView(user), token: signToken(user) };
+}
+
+/** Librarian action: issue a fresh PIN and return it once. */
+async function resetPin(userId) {
+  const user = await User.findById(userId);
+  if (!user) throw new ApiError(404, 'Member not found');
+  if (user.role !== 'student') {
+    throw new ApiError(400, 'PINs are only used by student accounts', 'VALIDATION_ERROR');
+  }
+  const issuedPin = generatePin();
+  const updated = await User.update(userId, { pinHash: await hashPin(issuedPin) });
+  return { user: User.publicView(updated), pin: issuedPin };
 }
 
 async function registerStaff({ name, email, password, inviteCode }) {
@@ -163,6 +197,8 @@ module.exports = {
   registerStaff,
   login,
   loginWithRoster,
+  resetPin,
+  generatePin,
   signToken,
   verifyToken,
 };

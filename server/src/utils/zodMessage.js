@@ -10,6 +10,7 @@ const LABELS = {
   className: 'Class',
   email: 'Email',
   password: 'Password',
+  pin: 'PIN',
   inviteCode: 'Invite code',
   resourceId: 'Seat',
   resourceType: 'Resource type',

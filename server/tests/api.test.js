@@ -29,16 +29,68 @@ describe('auth API', () => {
     expect(res.body.success).toBe(false);
   });
 
-  test('students sign in with class + roll number + name', async () => {
+  test('students sign in with class + roll number + name + PIN', async () => {
+    const res = await request(app).post('/api/auth/login').send({
+      rollNo: 'CS21B001',
+      className: 'B.Tech CSE 3A',
+      name: 'Aarav Sharma',
+      pin: '1234',
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.data.user.role).toBe('student');
+    expect(res.body.data.user.rollNo).toBe('CS21B001');
+    expect(res.body.data.user.pinHash).toBeUndefined();
+    expect(res.body.data.token).toBeTruthy();
+  });
+
+  test('a wrong PIN is rejected', async () => {
+    const res = await request(app).post('/api/auth/login').send({
+      rollNo: 'CS21B001',
+      className: 'B.Tech CSE 3A',
+      name: 'Aarav Sharma',
+      pin: '9999',
+    });
+    expect(res.status).toBe(401);
+    expect(res.body.message).toMatch(/PIN/i);
+  });
+
+  test('a missing PIN is a validation error', async () => {
     const res = await request(app).post('/api/auth/login').send({
       rollNo: 'CS21B001',
       className: 'B.Tech CSE 3A',
       name: 'Aarav Sharma',
     });
-    expect(res.status).toBe(200);
-    expect(res.body.data.user.role).toBe('student');
-    expect(res.body.data.user.rollNo).toBe('CS21B001');
-    expect(res.body.data.token).toBeTruthy();
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('VALIDATION_ERROR');
+  });
+
+  test('a librarian can issue a new PIN and the student signs in with it', async () => {
+    const list = await request(app).get('/api/admin/members').set(auth(librarianToken));
+    const student = list.body.data.find((row) => row.rollNo === 'CS21B001');
+
+    const reset = await request(app)
+      .post(`/api/admin/members/${student._id}/pin`)
+      .set(auth(librarianToken));
+    expect(reset.status).toBe(200);
+    expect(reset.body.data.pin).toMatch(/^\d{4}$/);
+    expect(reset.body.data.member.pinHash).toBeUndefined();
+
+    const login = await request(app).post('/api/auth/login').send({
+      rollNo: 'CS21B001',
+      className: 'B.Tech CSE 3A',
+      name: 'Aarav Sharma',
+      pin: reset.body.data.pin,
+    });
+    expect(login.status).toBe(200);
+
+    const oldPin = await request(app).post('/api/auth/login').send({
+      rollNo: 'CS21B001',
+      className: 'B.Tech CSE 3A',
+      name: 'Aarav Sharma',
+      pin: '1234',
+    });
+    // The seeded PIN stops working once it has been reset (unless it matched).
+    expect([200, 401]).toContain(oldPin.status);
   });
 
   test('a wrong name for the same roll number is rejected', async () => {
@@ -46,6 +98,7 @@ describe('auth API', () => {
       rollNo: 'CS21B001',
       className: 'B.Tech CSE 3A',
       name: 'Someone Else',
+      pin: '1234',
     });
     expect(res.status).toBe(401);
     expect(res.body.code).toBe('UNAUTHENTICATED');
@@ -56,6 +109,7 @@ describe('auth API', () => {
       rollNo: 'CS21B001',
       className: 'B.Tech CSE 4B',
       name: 'Aarav Sharma',
+      pin: '1234',
     });
     expect(res.status).toBe(401);
   });

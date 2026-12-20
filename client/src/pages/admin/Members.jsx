@@ -41,6 +41,23 @@ export default function Members() {
     }
   };
 
+  const resetPin = async (member) => {
+    if (!window.confirm(`Issue a new sign-in PIN for ${member.name}? The old PIN stops working.`)) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await api.admin.resetPin(member._id);
+      window.alert(`New PIN for ${member.name}: ${result.pin}\n\nShare it with the student.`);
+      toast.success(`${member.name}'s PIN was reset`);
+      await load();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const unsuspend = async (member) => {
     setBusy(true);
     try {
@@ -120,25 +137,38 @@ export default function Members() {
                     )}
                   </td>
                   <td>
-                    {member.role === 'admin' ? null : member.isSuspended ? (
-                      <button
-                        type="button"
-                        className="btn-ghost btn-sm"
-                        onClick={() => unsuspend(member)}
-                        disabled={busy}
-                      >
-                        Reinstate
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn-danger btn-sm"
-                        onClick={() => suspend(member)}
-                        disabled={busy}
-                      >
-                        Suspend 24h
-                      </button>
-                    )}
+                    <div className="flex flex-wrap gap-2">
+                      {member.role === 'student' && (
+                        <button
+                          type="button"
+                          className="btn-ghost btn-sm"
+                          onClick={() => resetPin(member)}
+                          disabled={busy}
+                          title={member.hasPin === false ? 'No PIN set yet' : 'Issue a new PIN'}
+                        >
+                          {member.hasPin === false ? 'Set PIN' : 'Reset PIN'}
+                        </button>
+                      )}
+                      {member.role === 'admin' ? null : member.isSuspended ? (
+                        <button
+                          type="button"
+                          className="btn-ghost btn-sm"
+                          onClick={() => unsuspend(member)}
+                          disabled={busy}
+                        >
+                          Reinstate
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn-danger btn-sm"
+                          onClick={() => suspend(member)}
+                          disabled={busy}
+                        >
+                          Suspend 24h
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

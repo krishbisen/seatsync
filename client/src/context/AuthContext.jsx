@@ -47,7 +47,8 @@ export function AuthProvider({ children }) {
       try {
         const result = await api.auth.register(payload);
         persist(result);
-        return result.user;
+        // Return the whole result so callers can show the issued PIN.
+        return result;
       } finally {
         setBusy(false);
       }

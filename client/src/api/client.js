@@ -91,6 +91,7 @@ export const api = {
     members: (search) => unwrap(http.get('/admin/members', { params: { search } })),
     suspend: (id, hours) => unwrap(http.post(`/admin/members/${id}/suspend`, { hours })),
     unsuspend: (id) => unwrap(http.post(`/admin/members/${id}/unsuspend`)),
+    resetPin: (id) => unwrap(http.post(`/admin/members/${id}/pin`)),
     auditLogs: () => unwrap(http.get('/admin/audit-logs')),
   },
 };

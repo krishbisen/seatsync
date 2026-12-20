@@ -14,12 +14,16 @@ export default function Register() {
     event.preventDefault();
     setError(null);
     try {
-      await register({
+      const result = await register({
         name: form.name.trim(),
         rollNo: form.rollNo.trim().toUpperCase(),
         className: form.className.trim(),
       });
-      toast.success('Account created');
+      toast.success(
+        result.pin
+          ? `Account created — your PIN is ${result.pin}. Keep it safe, you need it to sign in.`
+          : 'Account created'
+      );
       navigate('/', { replace: true });
     } catch (err) {
       setError(err.message);

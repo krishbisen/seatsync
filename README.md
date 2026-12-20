@@ -44,6 +44,7 @@ librarian can redraw the floor, change the rules and publish notices without tou
 - Daily quota counter (`2/3 bookings used today · 1 left, resets tomorrow`)
 - College updates feed on the dashboard, pinned notices first
 - Zone-access requests for approval-gated areas
+- Sign-in protected by a library-issued 4-digit PIN (librarian can reset it)
 
 **Librarian control panel**
 - Dashboard KPIs and a 7-day utilisation chart
@@ -69,7 +70,7 @@ librarian can redraw the floor, change the rules and publish notices without tou
 | Change | Detail |
 | --- | --- |
 | MongoDB Atlas connected | Mongoose store with unique indexes; JSON fallback for offline/CI |
-| Student sign-in simplified | class + roll number + name, no password |
+| Student sign-in simplified | class + roll number + name + a 4-digit PIN issued by the library |
 | Librarian sign-in restored | separate `/staff` page with email + password |
 | 12-hour time picking | hour / minute / AM-PM bars, `9:30 AM` everywhere |
 | Library hours | 06:00 – 23:00 enforced at library and zone level |
@@ -130,12 +131,13 @@ The seed creates a demo library (2 floors, 4 zones, 90 seats) plus these account
 
 | Role | Where to sign in | Credentials |
 | --- | --- | --- |
-| Student | `/login` (class + roll number + name) | class `B.Tech CSE 3A`, roll `CS21B001`, name `Aarav Sharma` |
-| Student 2 | `/login` | class `B.Tech CSE 3A`, roll `CS21B002`, name `Diya Nair` |
+| Student | `/login` (class + roll number + name + PIN) | class `B.Tech CSE 3A`, roll `CS21B001`, name `Aarav Sharma`, **PIN `1234`** |
+| Student 2 | `/login` | class `B.Tech CSE 3A`, roll `CS21B002`, name `Diya Nair`, **PIN `1234`** |
 | **Librarian** | `/staff` | `librarian@seatsync.dev` / `Librarian@123` |
 | **Admin** | `/staff` | `admin@seatsync.dev` / `Admin@123` |
 
-- Students sign in with **class + roll number + full name** — no password to forget in a lab.
+- Students sign in with **class + roll number + full name + a 4-digit PIN**. The PIN is the secret; the
+  librarian can issue or reset one from **Members → Reset PIN**.
 - Librarians and admins sign in with **email + password** and land on the control panel.
 - Demo accounts only exist when seeding runs. In production seeding is off unless `SEED_DEMO=true`.
 
@@ -382,7 +384,7 @@ list endpoints add `meta`. Full reference: [docs/api.md](docs/api.md).
 | Bookings | `POST /bookings`, `GET /bookings/mine`, `GET /bookings/:id`, `POST /bookings/:id/cancel`, `POST /bookings/:id/check-in`, `PATCH /bookings/:id/extend` |
 | Access | `POST /access-requests`, `GET /access-requests/mine` |
 | Announcements | `GET /announcements`, `GET/POST/PUT/DELETE /admin/announcements`, `GET /admin/announcement-suggestions` |
-| Admin | stats, reports, bookings, members (suspend/reinstate), audit logs, approvals |
+| Admin | stats, reports, bookings, members (suspend/reinstate/reset PIN), audit logs, approvals |
 
 Error codes: `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`,
 `409 BOOKING_CONFLICT`, `429 RATE_LIMITED`.
@@ -392,7 +394,7 @@ Error codes: `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `40
 ## Tests and CI
 
 ```bash
-npm test            # 48 tests, four suites, no database needed
+npm test            # 51 tests, four suites, no database needed
 npm run lint
 npm run build
 ```
@@ -521,6 +523,21 @@ clean, and the whole suite is green before each commit.
 What this section is not claiming: Code0 did not decide scope, and several of its first attempts were
 wrong (the "single-module" Mongo claim, the ignored index specs, a UTC-based open-hours check). Each of
 those was caught by running the thing, and the fix is what is in the repository today.
+
+---
+
+## Tooling and workflow
+
+| Tool | How it is used in this project |
+| --- | --- |
+| **Code0** (VS Code IDE extension) | Pair-building the app: scaffolding, refactors, tests, docs. Every change was run and verified locally before commit. |
+| **GitHub Actions — `ci.yml`** | 51 tests, client build and lint on every push (badge at the top of this file). |
+| **GitHub Actions — `android.yml`** | Builds the debug APK and uploads it as a downloadable artifact. |
+| **Git + branch workflow** | `main` is the trunk; `v1.0.0-baseline` tags the pre-feature state and `stable/v1.0.0` keeps a known-good snapshot. Work is committed in scoped commits (`feat`, `fix`, `docs`, `ci`) so the history reads like a review log. |
+| **MongoDB Atlas Data Explorer** | Inspecting `bookings`, `bookingSlots` and `auditLogs`, and confirming the unique indexes really exist. |
+| **npm audit** | Dependency triage after every upgrade pass (32 → 25 findings, 0 critical). |
+| **Jest + Supertest, ESLint, Prettier** | Test suite, lint gate and formatting. |
+| **Capacitor CLI** | Generating and syncing the Android wrapper. |
 
 ---
 

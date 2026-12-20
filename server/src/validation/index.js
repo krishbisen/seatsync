@@ -16,7 +16,8 @@ const registerSchema = z.union([
     rollNo: z.string().trim().min(1, 'Roll number is required').max(30),
     className: z.string().trim().min(1, 'Class is required').max(40),
     email: z.string().trim().toLowerCase().email('Enter a valid email').max(120).optional(),
-    // Students sign in with class + roll number + name, so a password is optional.
+    // Students sign in with class + roll number + name + a 4-digit PIN.
+    pin: z.string().trim().regex(/^\d{4}$/, 'The PIN is 4 digits').optional(),
     password: z.string().min(8).max(72).optional(),
   }),
   z.object({
@@ -28,14 +29,21 @@ const registerSchema = z.union([
 ]);
 
 /**
- * Sign-in for students is deliberately simple: class + roll number + name, no
- * password to forget in a lab. Staff (and scripts) still use email + password.
+ * Sign-in for students: class + roll number + name + the 4-digit PIN the library
+ * issued. The PIN is the secret; the other three fields only identify the roster
+ * entry, so a classmate's details alone are no longer enough.
  */
+const pin = z
+  .string()
+  .trim()
+  .regex(/^\d{4}$/, 'The PIN is 4 digits');
+
 const loginSchema = z.union([
   z.object({
     rollNo: z.string().trim().min(1, 'Roll number is required').max(30),
     className: z.string().trim().min(1, 'Class is required').max(40),
     name: z.string().trim().min(2, 'Name is required').max(80),
+    pin,
   }),
   z.object({
     email: z.string().trim().toLowerCase().email('Enter your email address').max(120),

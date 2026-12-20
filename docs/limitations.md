@@ -71,7 +71,7 @@ pills); the numbers and layout match the current build.
 
 ## 9. Client tests are missing
 
-48 backend tests cover the rules, API contracts and the concurrency race. The React UI is verified by
+51 backend tests cover the rules, API contracts and the concurrency race. The React UI is verified by
 a production build and manual QA; there are no component tests yet.
 
 ## 10. Demo mode still exists in development
@@ -79,18 +79,17 @@ a production build and manual QA; there are no component tests yet.
 `npm run dev` seeds a demo library and accounts. In production seeding is off unless
 `SEED_DEMO=true`, and the server refuses to boot with default secrets or the default invite code.
 
-## 11. Student sign-in is roster-based, not password-based
+## 11. Student sign-in is roster + PIN
 
-The login page asks for **class + roll number + name** only. Anyone who knows those three details for
-a classmate can sign in as them.
+The login page asks for class, roll number, full name and a **4-digit PIN** issued by the library. The
+roster fields identify the account; the PIN is the secret, hashed with bcrypt like a password.
 
-- **Why:** requested product behaviour — a lab where students should not have to remember another
-  password.
-- **Mitigation:** the auth limiter still throttles attempts, the JWT is short-lived per session, and
-  every booking is tied to the account that made it, so misuse is visible in the audit trail. Staff
-  accounts do **not** use roster sign-in; they still require email + password.
-- **Upgrade:** require the college email password (or an OTP) alongside the roster fields, or add a
-  librarian-issued PIN per student.
+- **Residual risk:** a 4-digit PIN is brute-forceable in theory. The auth rate limiter (20 attempts per
+  15 minutes per IP) and the fact that the attacker also needs the exact roll number, class and name
+  make that impractical for a campus demo. Students can also share their PIN.
+- **Librarian control:** **Members → Set/Reset PIN** issues a new PIN (shown once) and writes an audit
+  entry. Accounts created before PINs existed get `403 "No PIN is set"` until the librarian issues one.
+- **Upgrade:** longer PIN or an emailed OTP; both fit the same `pinHash` slot.
 
 ## 12. Remaining dependency advisories are dev-tooling only
 

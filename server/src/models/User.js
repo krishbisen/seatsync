@@ -29,7 +29,14 @@ module.exports = {
   count: (filter = {}) => users.count(filter),
   publicView(user) {
     if (!user) return null;
-    const { passwordHash: _passwordHash, emailLower: _emailLower, rollKey: _rollKey, ...rest } = user;
-    return rest;
+    const {
+      passwordHash: _passwordHash,
+      pinHash: _pinHash,
+      emailLower: _emailLower,
+      rollKey: _rollKey,
+      ...rest
+    } = user;
+    // `hasPin` lets the librarian UI say "Set PIN" instead of "Reset PIN".
+    return { ...rest, hasPin: Boolean(user.pinHash) };
   },
 };

@@ -19,6 +19,8 @@ router.post('/bookings/:id/cancel', validate(cancelSchema), bookingController.ad
 router.get('/members', adminController.members);
 router.post('/members/:id/suspend', validate(suspendSchema), adminController.suspendMember);
 router.post('/members/:id/unsuspend', adminController.unsuspendMember);
+// Issue (or reset) a student's 4-digit sign-in PIN; the value is returned once.
+router.post('/members/:id/pin', adminController.resetPin);
 router.get('/audit-logs', adminController.auditLogs);
 router.get('/access-requests', accessController.adminList);
 router.patch(

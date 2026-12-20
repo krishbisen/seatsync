@@ -8,17 +8,22 @@ export default function Login() {
   const toast = useToast();
   const navigate = useNavigate();
   const location = useLocation();
-  const [form, setForm] = useState({ className: '', rollNo: '', name: '' });
+  const [form, setForm] = useState({ className: '', rollNo: '', name: '', pin: '' });
   const [error, setError] = useState(null);
 
   const submit = async (event) => {
     event.preventDefault();
     setError(null);
+    if (!/^\d{4}$/.test(form.pin.trim())) {
+      setError('Enter the 4-digit PIN the library gave you');
+      return;
+    }
     try {
       const user = await login({
         className: form.className.trim(),
         rollNo: form.rollNo.trim().toUpperCase(),
         name: form.name.trim(),
+        pin: form.pin.trim(),
       });
       toast.success(`Welcome back, ${user.name.split(' ')[0]}`);
       navigate(location.state?.from || '/', { replace: true });
@@ -111,6 +116,27 @@ export default function Login() {
             </p>
           </div>
 
+          <div>
+            <label className="label" htmlFor="pin">PIN</label>
+            <input
+              id="pin"
+              className="input tracking-[0.5em]"
+              required
+              inputMode="numeric"
+              pattern="\d{4}"
+              maxLength={4}
+              autoComplete="one-time-code"
+              value={form.pin}
+              onChange={(event) =>
+                setForm({ ...form, pin: event.target.value.replace(/\D/g, '').slice(0, 4) })
+              }
+              placeholder="••••"
+            />
+            <p className="mt-1 text-[11px] text-slate-500">
+              The 4-digit PIN issued by the library. Ask at the front desk if you do not have one.
+            </p>
+          </div>
+
           {error && (
             <p className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-300">
               {error}
@@ -130,7 +156,7 @@ export default function Login() {
             </Link>
           </p>
           <p className="text-xs text-slate-500">
-            No password needed — your class, roll number and name identify you.
+            Sign in with your class, roll number, name and the PIN the library issued.
           </p>
           <p className="pt-1 text-center text-xs">
             <Link to="/staff" className="text-slate-400 hover:text-sky-300">
