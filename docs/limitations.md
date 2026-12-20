@@ -68,10 +68,23 @@ A member in another timezone would see the window shifted.
 
 ## 9. Client tests are missing
 
-37 backend tests cover the rules, API contracts and the concurrency race. The React UI is verified by
+46 backend tests cover the rules, API contracts and the concurrency race. The React UI is verified by
 a production build and manual QA; there are no component tests yet.
 
 ## 10. Demo mode still exists in development
 
 `npm run dev` seeds a demo library and accounts. In production seeding is off unless
 `SEED_DEMO=true`, and the server refuses to boot with default secrets or the default invite code.
+
+## 11. Student sign-in is roster-based, not password-based
+
+The login page asks for **class + roll number + name** only. Anyone who knows those three details for
+a classmate can sign in as them.
+
+- **Why:** requested product behaviour — a lab where students should not have to remember another
+  password.
+- **Mitigation:** the auth limiter still throttles attempts, the JWT is short-lived per session, and
+  every booking is tied to the account that made it, so misuse is visible in the audit trail. Staff
+  accounts do **not** use roster sign-in; they still require email + password.
+- **Upgrade:** require the college email password (or an OTP) alongside the roster fields, or add a
+  librarian-issued PIN per student.

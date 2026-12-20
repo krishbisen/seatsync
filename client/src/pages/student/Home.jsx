@@ -82,7 +82,7 @@ export default function Home() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <section className="card card-pad relative overflow-hidden">
         <div className="relative z-10 max-w-2xl">
           <span className="chip border-sky-400/30 bg-sky-500/10 text-sky-300">

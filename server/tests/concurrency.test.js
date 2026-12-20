@@ -58,13 +58,13 @@ test('adjacent slots after an existing booking are allowed', async () => {
 
 test('two different members racing for one seat produce one 201 and one 409', async () => {
   // Two brand-new accounts, so seeded bookings and caps cannot mask the race.
-  const register = (localPart, name) =>
+  const register = (rollNo, name) =>
     request(app)
       .post('/api/auth/register')
-      .send({ name, email: `${localPart}@college.ac.in`, password: 'Password@123' });
+      .send({ name, rollNo, className: 'B.Tech CSE 3A' });
 
-  const one = await register('race001', 'Racer One');
-  const two = await register('race002', 'Racer Two');
+  const one = await register('RACE001', 'Racer One');
+  const two = await register('RACE002', 'Racer Two');
   expect(one.status).toBe(201);
   expect(two.status).toBe(201);
 

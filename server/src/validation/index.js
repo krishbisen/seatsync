@@ -1,5 +1,4 @@
 const { z } = require('zod');
-const env = require('../config/env');
 
 const isoDate = z
   .string()
@@ -11,27 +10,14 @@ const openHours = z.object({ open: timeString, close: timeString });
 
 const objectId = z.string().min(6, 'Invalid id');
 
-/**
- * Students sign in with a college email, so the domain is fixed by configuration:
- * `cs21b001@college.ac.in`. Anything else is rejected with the expected shape.
- */
-const collegeEmail = z
-  .string()
-  .trim()
-  .toLowerCase()
-  .email('Enter your college email address')
-  .max(120)
-  .refine(
-    (value) => value.endsWith(`@${env.collegeEmailDomain}`),
-    `Use your college email in the form rollno@${env.collegeEmailDomain}`
-  );
-
 const registerSchema = z.union([
   z.object({
     name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80),
-    email: collegeEmail,
-    className: z.string().trim().max(40).optional(),
-    password: z.string().min(8, 'Password must be at least 8 characters').max(72),
+    rollNo: z.string().trim().min(1, 'Roll number is required').max(30),
+    className: z.string().trim().min(1, 'Class is required').max(40),
+    email: z.string().trim().toLowerCase().email('Enter a valid email').max(120).optional(),
+    // Students sign in with class + roll number + name, so a password is optional.
+    password: z.string().min(8).max(72).optional(),
   }),
   z.object({
     name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80),
@@ -41,13 +27,21 @@ const registerSchema = z.union([
   }),
 ]);
 
-// One form for everybody: the email identifies the account and its role.
-// `inviteCode` is optional and only needed by staff signing in for the first time.
-const loginSchema = z.object({
-  email: z.string().trim().toLowerCase().email('Enter your email address').max(120),
-  password: z.string().min(1, 'Password is required'),
-  inviteCode: z.string().trim().min(1).max(64).optional(),
-});
+/**
+ * Sign-in for students is deliberately simple: class + roll number + name, no
+ * password to forget in a lab. Staff (and scripts) still use email + password.
+ */
+const loginSchema = z.union([
+  z.object({
+    rollNo: z.string().trim().min(1, 'Roll number is required').max(30),
+    className: z.string().trim().min(1, 'Class is required').max(40),
+    name: z.string().trim().min(2, 'Name is required').max(80),
+  }),
+  z.object({
+    email: z.string().trim().toLowerCase().email('Enter your email address').max(120),
+    password: z.string().min(1, 'Password is required'),
+  }),
+]);
 
 const floorSchema = z.object({
   name: z.string().trim().min(2, 'Floor name is required').max(60),

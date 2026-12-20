@@ -17,29 +17,23 @@ plan inside the app instead of hardcoding it.
 
 ## Demo credentials
 
-These are for **local development seeding only** and are never shown inside the app. The login
-screen has separate **Member** and **Librarian** tabs and no demo shortcuts. In production, seeding
-is disabled unless `SEED_DEMO=true`.
+These are for **local development seeding only** and are never shown inside the app. In production,
+seeding is disabled unless `SEED_DEMO=true`.
 
 | Role | Sign in with | Password |
 | --- | --- | --- |
-| Student | `cs21b001@college.ac.in` | `Student@123` |
-| Student 2 | `cs21b002@college.ac.in` | `Student@123` |
+| Student | class `B.Tech CSE 3A` · roll `CS21B001` · name `Aarav Sharma` | — |
+| Student 2 | class `B.Tech CSE 3A` · roll `CS21B002` · name `Diya Nair` | — |
 | Librarian | `librarian@seatsync.dev` | `Librarian@123` |
 | Admin | `admin@seatsync.dev` | `Admin@123` |
 
-Students sign in with their **college email** (fixed format `rollno@college.ac.in`, set by
-`COLLEGE_EMAIL_DOMAIN`); staff sign in with the **email** issued by the library. There is **one
-combined form** for everybody — no tabs; the email decides whether you land on the student app or the
-librarian dashboard.
+**The login page is student-only and deliberately simple:** enter your class, roll number and full
+name — no password, no tabs, no invite code. The server matches all three against the roster and
+issues the same JWT as before.
 
-A librarian who has no account yet taps **I am staff** on the login form, enters the invite code
-(`LIBRARIAN_INVITE_CODE`) and signs in: the first successful use creates their librarian account, and
-afterwards the same email + password works without the code. A wrong code is rejected (`403`), and a
-student account cannot be elevated with it.
-
-Librarian self-registration requires the invite code from `LIBRARIAN_INVITE_CODE`
-(default `SEATSYNC-LIB`).
+Staff (librarian/admin) accounts still authenticate with **email + password** at
+`POST /api/auth/login`, which is how the seed, scripts and the API are exercised. Staff screens are
+not exposed on the login page in this build.
 
 ---
 
@@ -291,7 +285,7 @@ A background sweep (`jobs/autoRelease.js`, every `AUTO_RELEASE_INTERVAL_MS`) doe
 npm test
 ```
 
-37 tests across four suites:
+46 tests across four suites:
 
 | Suite | Covers |
 | --- | --- |

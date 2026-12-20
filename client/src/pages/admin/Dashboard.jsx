@@ -49,7 +49,7 @@ export default function Dashboard() {
   const totals = stats.totals;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-white sm:text-3xl">Librarian dashboard</h1>

@@ -44,33 +44,65 @@ async function nextMemberId() {
   return `SS-${highest + 1}`;
 }
 
-async function registerStudent({ name, email, className, password }) {
-  const normalisedEmail = String(email).trim().toLowerCase();
-  const localPart = normalisedEmail.split('@')[0];
-  // The college email is the identity, so the roll number is derived from it.
-  const rollNo = localPart.toUpperCase();
-  const normalisedClass = className ? String(className).trim() : null;
+async function registerStudent({ name, rollNo, className, email, password }) {
+  const normalisedRoll = String(rollNo).trim().toUpperCase();
+  const normalisedClass = String(className).trim();
+  const normalisedEmail = email ? String(email).trim().toLowerCase() : null;
 
-  if (await User.findByEmail(normalisedEmail)) {
-    throw new ApiError(409, 'This college email is already registered', 'VALIDATION_ERROR');
+  if (await User.findByRollNo(normalisedRoll, normalisedClass)) {
+    throw new ApiError(
+      409,
+      'This roll number is already registered in that class',
+      'VALIDATION_ERROR'
+    );
+  }
+  if (normalisedEmail && (await User.findByEmail(normalisedEmail))) {
+    throw new ApiError(409, 'This email is already registered', 'VALIDATION_ERROR');
   }
 
   const library = await Library.primary();
-  const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
+  // Roster sign-in does not use a password, but the account keeps a hash so the
+  // email + password path still works for anyone who wants it.
+  const passwordHash = await bcrypt.hash(
+    password || crypto.randomBytes(24).toString('hex'),
+    SALT_ROUNDS
+  );
   const user = await User.create({
     name: String(name).trim(),
     role: 'student',
     email: normalisedEmail,
-    rollNo,
+    rollNo: normalisedRoll,
     className: normalisedClass,
     passwordHash,
     libraryId: library?._id || null,
-    memberId: rollNo,
+    memberId: normalisedRoll,
     strikes: [],
     suspendedUntil: null,
     isApproved: true,
   });
 
+  return { user: User.publicView(user), token: signToken(user) };
+}
+
+/** Case and extra spaces should not decide whether a member can sign in. */
+function sameName(a, b) {
+  const normalise = (value) => String(value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+  return normalise(a) === normalise(b);
+}
+
+/** Student sign-in: class + roll number + name. */
+async function loginWithRoster({ rollNo, className, name }) {
+  const user = await User.findByRollNo(rollNo, className);
+  if (!user || user.role !== 'student' || !sameName(user.name, name)) {
+    throw new ApiError(
+      401,
+      'No student matches that roll number, class and name',
+      'UNAUTHENTICATED'
+    );
+  }
+  if (user.isApproved === false) {
+    throw new ApiError(403, 'Your account is waiting for librarian approval', 'FORBIDDEN');
+  }
   return { user: User.publicView(user), token: signToken(user) };
 }
 
@@ -104,55 +136,16 @@ async function registerStaff({ name, email, password, inviteCode }) {
   return { user: User.publicView(user), token: signToken(user) };
 }
 
-/** "library.head" -> "Library Head", for accounts created from an email address. */
-function nameFromEmail(email) {
-  const local = String(email).split('@')[0];
-  return local
-    .split(/[._-]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(' ');
-}
-
 /**
- * One sign-in path for everyone.
- *
- * Students and existing staff sign in with email + password. A staff member who
- * has never signed in can pass the librarian invite code instead of an account:
- * the first successful use creates their librarian account, later uses just
- * verify the code alongside the password.
+ * One entry point for both sign-in styles:
+ *  - students: class + roll number + name (see loginWithRoster)
+ *  - staff (and scripts): email + password
  */
-async function login({ email, password, inviteCode }) {
-  const normalisedEmail = String(email).trim().toLowerCase();
-  let user = await User.findByEmail(normalisedEmail);
+async function login(payload) {
+  if (payload.rollNo) return loginWithRoster(payload);
 
-  if (inviteCode) {
-    if (!safeEqual(inviteCode, env.librarianInviteCode)) {
-      throw new ApiError(403, 'That librarian invite code is not valid', 'FORBIDDEN');
-    }
-    if (!user) {
-      const library = await Library.primary();
-      const created = await User.create({
-        name: nameFromEmail(normalisedEmail),
-        email: normalisedEmail,
-        role: 'librarian',
-        passwordHash: await bcrypt.hash(password, SALT_ROUNDS),
-        libraryId: library?._id || null,
-        memberId: await nextMemberId(),
-        strikes: [],
-        suspendedUntil: null,
-        isApproved: true,
-      });
-      return { user: User.publicView(created), token: signToken(created), createdWithCode: true };
-    }
-    if (user.role === 'student') {
-      throw new ApiError(
-        403,
-        'That email belongs to a student account; the invite code is for library staff',
-        'FORBIDDEN'
-      );
-    }
-  }
+  const { email, password } = payload;
+  const user = await User.findByEmail(email);
 
   const matches = await bcrypt.compare(password, user ? user.passwordHash : DUMMY_HASH);
   if (!user || !matches) {
@@ -165,4 +158,11 @@ async function login({ email, password, inviteCode }) {
   return { user: User.publicView(user), token: signToken(user) };
 }
 
-module.exports = { registerStudent, registerStaff, login, signToken, verifyToken };
+module.exports = {
+  registerStudent,
+  registerStaff,
+  login,
+  loginWithRoster,
+  signToken,
+  verifyToken,
+};

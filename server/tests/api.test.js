@@ -29,25 +29,52 @@ describe('auth API', () => {
     expect(res.body.success).toBe(false);
   });
 
-  test('students sign in with their college email', async () => {
+  test('students sign in with class + roll number + name', async () => {
     const res = await request(app).post('/api/auth/login').send({
-      email: 'cs21b001@college.ac.in',
-      password: 'Student@123',
+      rollNo: 'CS21B001',
+      className: 'B.Tech CSE 3A',
+      name: 'Aarav Sharma',
     });
     expect(res.status).toBe(200);
+    expect(res.body.data.user.role).toBe('student');
     expect(res.body.data.user.rollNo).toBe('CS21B001');
-    expect(res.body.data.user.passwordHash).toBeUndefined();
+    expect(res.body.data.token).toBeTruthy();
   });
 
-  test('rejects a student registration with a non-college email', async () => {
-    const res = await request(app).post('/api/auth/register').send({
-      name: 'Outside Student',
-      email: 'someone@gmail.com',
-      password: 'Password@123',
+  test('a wrong name for the same roll number is rejected', async () => {
+    const res = await request(app).post('/api/auth/login').send({
+      rollNo: 'CS21B001',
+      className: 'B.Tech CSE 3A',
+      name: 'Someone Else',
     });
-    expect(res.status).toBe(400);
-    expect(res.body.code).toBe('VALIDATION_ERROR');
-    expect(res.body.message).toMatch(/college email/i);
+    expect(res.status).toBe(401);
+    expect(res.body.code).toBe('UNAUTHENTICATED');
+  });
+
+  test('a wrong class for the same roll number is rejected', async () => {
+    const res = await request(app).post('/api/auth/login').send({
+      rollNo: 'CS21B001',
+      className: 'B.Tech CSE 4B',
+      name: 'Aarav Sharma',
+    });
+    expect(res.status).toBe(401);
+  });
+
+  test('staff still sign in with email and password', async () => {
+    const res = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'librarian@seatsync.dev', password: 'Librarian@123' });
+    expect(res.status).toBe(200);
+    expect(res.body.data.user.role).toBe('librarian');
+  });
+
+  test('rejects a duplicate roll number in the same class', async () => {
+    const res = await request(app).post('/api/auth/register').send({
+      name: 'Copy Cat',
+      rollNo: 'CS21B001',
+      className: 'B.Tech CSE 3A',
+    });
+    expect(res.status).toBe(409);
   });
 
   test('returns the current user for a valid token', async () => {
@@ -68,42 +95,15 @@ describe('auth API', () => {
     expect(res.status).toBe(403);
   });
 
-  test('staff sign in with the invite code and get an account on first use', async () => {
-    const res = await request(app).post('/api/auth/login').send({
-      email: 'new.staff@college.ac.in',
-      password: 'Password@123',
-      inviteCode: 'SEATSYNC-LIB',
-    });
+  test('staff sign in with email and password only', async () => {
+    const res = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'librarian@seatsync.dev', password: 'Librarian@123' });
     expect(res.status).toBe(200);
     expect(res.body.data.user.role).toBe('librarian');
-    expect(res.body.data.user.email).toBe('new.staff@college.ac.in');
-    expect(res.body.data.token).toBeTruthy();
-
-    // The same credentials work afterwards without the code.
-    const again = await request(app)
-      .post('/api/auth/login')
-      .send({ email: 'new.staff@college.ac.in', password: 'Password@123' });
-    expect(again.status).toBe(200);
-  });
-
-  test('a wrong invite code is rejected and creates no account', async () => {
-    const res = await request(app).post('/api/auth/login').send({
-      email: 'bad.staff@college.ac.in',
-      password: 'Password@123',
-      inviteCode: 'nope',
-    });
-    expect(res.status).toBe(403);
-  });
-
-  test('the invite code cannot elevate a student account', async () => {
-    const res = await request(app).post('/api/auth/login').send({
-      email: 'cs21b001@college.ac.in',
-      password: 'Student@123',
-      inviteCode: 'SEATSYNC-LIB',
-    });
-    expect(res.status).toBe(403);
   });
 });
+
 describe('seat map + booking API', () => {
   test('lists floors with nested zones', async () => {
     const res = await request(app).get('/api/floors');

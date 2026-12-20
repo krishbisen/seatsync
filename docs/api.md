@@ -26,22 +26,20 @@ Error codes: `VALIDATION_ERROR` (400), `UNAUTHENTICATED` (401), `FORBIDDEN` (403
 
 ### `POST /auth/register`
 
-Students register with their **college email** — the domain is fixed by
-`COLLEGE_EMAIL_DOMAIN` (default `college.ac.in`) and the roll number is derived from the local part:
+Students register with the same three details they sign in with — no password:
 
 ```json
 {
   "name": "Aarav Sharma",
-  "email": "cs21b001@college.ac.in",
-  "className": "B.Tech CSE 3A",
-  "password": "Password@123"
+  "rollNo": "CS21B001",
+  "className": "B.Tech CSE 3A"
 }
 ```
 
-`className` is optional. Any other domain → **400** `VALIDATION_ERROR` ("Use your college email in
-the form rollno@college.ac.in").
+`email` and `password` are optional extras: if supplied, the email + password sign-in path also works
+for that account. A duplicate roll number in the same class → **409**.
 
-Staff (invite code required, 403 otherwise):
+Staff (API only, invite code required, 403 otherwise):
 
 ```json
 {
@@ -56,27 +54,19 @@ Staff (invite code required, 403 otherwise):
 
 ### `POST /auth/login`
 
-One payload for every role — the account's email identifies the person:
+Students sign in with class + roll number + name:
 
 ```json
-{ "email": "cs21b001@college.ac.in", "password": "Student@123" }
+{ "rollNo": "CS21B001", "className": "B.Tech CSE 3A", "name": "Aarav Sharma" }
 ```
+
+Staff (and scripts) sign in with email + password:
 
 ```json
 { "email": "librarian@seatsync.dev", "password": "Librarian@123" }
 ```
 
-Staff who have no account yet send the invite code instead of an account. The first successful use
-creates the librarian account; later logins work with email + password alone:
-
-```json
-{ "email": "library.head@college.ac.in", "password": "Password@123", "inviteCode": "SEATSYNC-LIB" }
-```
-
-→ `{ user, token, createdWithCode: true }` on first use · **403** for a wrong code, or when the email
-belongs to a student account.
-
-**200** → `{ user, token }` · **401** invalid credentials
+**200** → `{ user, token }` · **401** when the roll/class/name do not match, or credentials are wrong
 
 ### `GET /auth/me` *(auth)*
 
