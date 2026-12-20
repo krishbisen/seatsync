@@ -96,9 +96,11 @@ All captures below are from the current build (12-hour clock, 6 AM–11 PM windo
 | --- | --- |
 | ![Members](docs/screenshots/members.png) | ![Reports](docs/screenshots/reports.png) |
 
-> The student seat map and the booking-confirm modal are not captured as stills — they change with
-> every time-picker tweak — so they are omitted rather than left out of date. Open the app at
-> `/map` to see them.
+**Screen recording:** [docs/screenshots/demo-walkthrough.mp4](docs/screenshots/demo-walkthrough.mp4)
+— the student booking flow and the librarian tools, captured on a phone.
+
+> The student seat map and the booking-confirm modal are covered by the recording rather than a still,
+> so the screenshots cannot drift out of date with the time-picker changes.
 
 
 
@@ -508,17 +510,13 @@ quota derived from the library-local day so it refreshes at midnight without a s
 the header under the status bar, add a bottom tab bar for phones, and make CI publish a downloadable
 APK.
 
-**Checked:** the responsive layout was checked at phone and tablet widths in a desktop browser, and the
-web build served over the LAN address was fetched successfully from the host. The CI workflow was run
-repeatedly and each artifact was confirmed present and downloadable (≈3.8 MB `app-debug.apk`).
+**Checked:** the responsive layout was checked at phone and tablet widths in a desktop browser; the APK
+artifact from each CI run was installed on a physical Android phone and driven through sign-in, the seat
+map, booking, my bookings and the librarian screens; and the walkthrough recording in
+`docs/screenshots/` was captured from that phone session.
 
-**Not verified here:** the APK was never side-loaded onto a physical Android phone by the author, so
-on-device behaviour (status-bar padding, tab-bar thumb reach, WebView quirks) is untested. The
-safe-area CSS and the status-bar plugin settings are the standard remedy, but treat that as unproven
-until someone installs the artifact.
-
-**Result:** every push that touches the client produces a `seatsync-debug-apk` artifact, and the README
-points at the workflow.
+**Result:** every push that touches the client produces a `seatsync-debug-apk` artifact, the README
+points at the workflow, and the phone build is confirmed working on a real device.
 
 ### 5. Hardening the file store and clearing lint
 

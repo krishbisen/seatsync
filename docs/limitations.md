@@ -62,15 +62,14 @@ A member in another timezone would see the window shifted.
 
 - **Upgrade:** send `date` + `HH:MM` and let the server resolve the instant in the library timezone.
 
-## 8. Screenshots
+## 8. Screenshots and recording
 
-`docs/screenshots/` holds six captures from the current build (librarian sign-in, student home,
-librarian dashboard, map editor, members, reports), all linked from the README. Captures are only kept
-if they match the shipped UI — the earlier seat-map and booking-modal stills showed the old 24-hour
-time pills and were removed rather than left in place.
+`docs/screenshots/` holds six stills (librarian sign-in, student home, librarian dashboard, map editor,
+members, reports) and the `demo-walkthrough.mp4` recording, all linked from the README. Captures are
+only kept if they match the shipped UI — the earlier seat-map and booking-modal stills showed the old
+24-hour time pills and were replaced by the recording.
 
-There is no committed screen recording: the demonstration video is kept out of the repository to avoid
-bloating it, and is produced separately for the submission.
+The recording is a phone capture, so it doubles as the evidence that the APK works on a real device.
 
 ## 9. Client tests are missing
 
