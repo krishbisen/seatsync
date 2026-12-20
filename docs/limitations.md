@@ -64,14 +64,15 @@ A member in another timezone would see the window shifted.
 
 ## 8. Screenshots and demo recording
 
-`docs/screenshots/` now holds five captures (student seat map, booking confirm, librarian dashboard,
-map editor, staff bookings) and a short walkthrough video, all linked from the README. They were taken
-during development, so a couple still show pre-final labels (for example the earlier 24-hour time
-pills); the numbers and layout match the current build.
+`docs/screenshots/` holds six captures from the current build (librarian sign-in, student home,
+librarian dashboard, map editor, members, reports) and a short walkthrough recording, all linked from
+the README. Captures are only kept if they match the shipped UI — the earlier seat-map and booking-modal
+stills showed the old 24-hour time pills and were removed rather than left in place; those two screens
+are covered by the recording.
 
 ## 9. Client tests are missing
 
-51 backend tests cover the rules, API contracts and the concurrency race. The React UI is verified by
+52 backend tests cover the rules, API contracts and the concurrency race. The React UI is verified by
 a production build and manual QA; there are no component tests yet.
 
 ## 10. Demo mode still exists in development
@@ -87,8 +88,13 @@ roster fields identify the account; the PIN is the secret, hashed with bcrypt li
 - **Residual risk:** a 4-digit PIN is brute-forceable in theory. The auth rate limiter (20 attempts per
   15 minutes per IP) and the fact that the attacker also needs the exact roll number, class and name
   make that impractical for a campus demo. Students can also share their PIN.
+- **No account enumeration:** every failed student sign-in returns the same `401` message
+  ("Those sign-in details are not correct…"), whether the roll number does not exist, the name is wrong,
+  the account has no PIN yet, or the PIN is wrong. A wrong PIN and an unknown roll number are
+  indistinguishable, so the endpoint cannot be used to confirm roster entries.
 - **Librarian control:** **Members → Set/Reset PIN** issues a new PIN (shown once) and writes an audit
-  entry. Accounts created before PINs existed get `403 "No PIN is set"` until the librarian issues one.
+  entry. An account with no PIN simply fails sign-in with the same generic message until the librarian
+  issues one.
 - **Upgrade:** longer PIN or an emailed OTP; both fit the same `pinHash` slot.
 
 ## 12. Remaining dependency advisories are dev-tooling only

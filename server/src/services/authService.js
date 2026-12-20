@@ -101,26 +101,24 @@ function sameName(a, b) {
   return normalise(a) === normalise(b);
 }
 
+/** A single message for every failed student sign-in, so responses cannot confirm
+ * whether a roll number exists before a PIN is guessed. */
+const ROSTER_DENIED = 'Those sign-in details are not correct. Check your class, roll number, name and PIN.';
+
 /** Student sign-in: class + roll number + name + PIN. */
 async function loginWithRoster({ rollNo, className, name, pin }) {
   const user = await User.findByRollNo(rollNo, className);
   if (!user || user.role !== 'student' || !sameName(user.name, name)) {
-    throw new ApiError(
-      401,
-      'No student matches that roll number, class and name',
-      'UNAUTHENTICATED'
-    );
+    throw new ApiError(401, ROSTER_DENIED, 'UNAUTHENTICATED');
   }
   if (!user.pinHash) {
-    throw new ApiError(
-      403,
-      'No PIN is set for this account yet — ask the librarian to issue one',
-      'FORBIDDEN'
-    );
+    // Same shape of failure: an account without a PIN must not be distinguishable
+    // from a wrong PIN, so the message does not say "no PIN set".
+    throw new ApiError(401, ROSTER_DENIED, 'UNAUTHENTICATED');
   }
   const pinMatches = await bcrypt.compare(String(pin), user.pinHash);
   if (!pinMatches) {
-    throw new ApiError(401, 'That PIN is not correct', 'UNAUTHENTICATED');
+    throw new ApiError(401, ROSTER_DENIED, 'UNAUTHENTICATED');
   }
   if (user.isApproved === false) {
     throw new ApiError(403, 'Your account is waiting for librarian approval', 'FORBIDDEN');

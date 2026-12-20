@@ -82,20 +82,25 @@ librarian can redraw the floor, change the rules and publish notices without tou
 
 ## Screenshots
 
-| Student seat map | Booking confirm |
+All captures below are from the current build (12-hour clock, 6 AM–11 PM window, PIN sign-in).
+
+| Librarian sign-in (`/staff`) | Student home |
 | --- | --- |
-| ![Student seat map](docs/screenshots/student-seat-map.png) | ![Booking modal](docs/screenshots/booking-modal.png) |
+| ![Librarian sign-in](docs/screenshots/staff-login.png) | ![Student home](docs/screenshots/student-home.png) |
 
 | Librarian dashboard | Map editor |
 | --- | --- |
 | ![Librarian dashboard](docs/screenshots/librarian-dashboard.png) | ![Map editor](docs/screenshots/map-editor.png) |
 
-| Staff bookings |
-| --- |
-| ![Staff bookings](docs/screenshots/staff-bookings.png) |
+| Members (PIN reset, suspend) | Reports |
+| --- | --- |
+| ![Members](docs/screenshots/members.png) | ![Reports](docs/screenshots/reports.png) |
 
 **Screen recording:** [docs/screenshots/demo-walkthrough.mp4](docs/screenshots/demo-walkthrough.mp4) —
-a walkthrough of the student booking flow and the librarian tools.
+student booking flow and the librarian tools.
+
+> The student seat map and the booking-confirm modal are covered by the recording rather than a still,
+> so the screenshots cannot drift out of date with the time-picker changes.
 
 
 
@@ -154,7 +159,7 @@ The seed creates a demo library (2 floors, 4 zones, 90 seats) plus these account
 | Auth | JWT (HS256, issuer-pinned) + bcryptjs, role middleware |
 | Validation | Zod on every request body and query |
 | Jobs | In-process interval sweep (`jobs/autoRelease.js`) |
-| Tests | Jest + Supertest (48 tests) |
+| Tests | Jest + Supertest (52 tests) |
 | CI/CD | GitHub Actions: tests + client build + lint, plus the Android APK build |
 
 Everything is wired up: MongoDB Atlas (live database), GitHub Actions (CI and APK), Capacitor Android
@@ -394,7 +399,7 @@ Error codes: `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `40
 ## Tests and CI
 
 ```bash
-npm test            # 51 tests, four suites, no database needed
+npm test            # 52 tests, four suites, no database needed
 npm run lint
 npm run build
 ```
@@ -449,53 +454,55 @@ decisions are in [docs/decisions.md](docs/decisions.md).
 
 ---
 
-## Code0 development experience
+## How this was built (with the help of Code0)
 
-SeatSync was built in pairing sessions with **Code0**, the development assistant that ships as a VS
-Code IDE extension. Below are the five tasks that actually took the most work — what was asked, what
-was checked by hand, and where it ended up.
+SeatSync was built with the help of **Code0**, the development assistant that runs as a VS Code IDE
+extension. The pattern was the same throughout: describe the task, let Code0 write the change, then
+**run it and check it by hand** before committing. Below are the five tasks that took the most work —
+what was asked, how it was checked, and the result. Anything that was *not* verified is called out
+explicitly rather than implied.
 
 ### 1. The double-booking race
 
-**Asked Code0:** stop two students from booking the same seat in the same instant. The first version
-only did "look for an overlap, then insert", which is a classic time-of-check/time-of-use hole.
+**Asked Code0:** stop two students from booking the same seat at the same instant. The first version
+only did "look for an overlap, then insert", which is a time-of-check/time-of-use hole.
 
-**Checked myself:** wrote a test that fires two registrations and two booking requests at the same seat
-concurrently, and asserted exactly one `201` and one `409`. Then verified the same guard against the
-real database by inserting a duplicate bucket directly into Atlas and confirming the driver rejects it
-with `E11000`.
+**Checked:** a test fires two registrations and two booking requests at the same seat concurrently and
+asserts exactly one `201` and one `409`. The guard was also exercised against the live Atlas cluster
+with a small driver script that inserts a duplicate slot directly; the server rejects it with `E11000`.
+The check is repeatable with `npm test` and by looking at the unique index in Atlas → Data Explorer.
 
 **Result:** every booking is expanded into 15-minute buckets written to `bookingSlots`, protected by a
-**unique index on `{ resourceId, bucketStart }`** and a re-check inside the critical section. The test
-suite fails if the index is removed, which is the point.
+unique index on `{ resourceId, bucketStart }` plus a re-check inside the critical section. Removing the
+index makes the concurrency test fail, which is the point.
 
 ### 2. Moving from JSON files to MongoDB Atlas
 
-**Asked Code0:** replace the JSON store with Atlas. The plan I was given called it "a single-module
-swap", which turned out to be wrong: every model call was synchronous, so models, services,
-controllers, middleware, the seed script and all four test suites had to become `async`.
+**Asked Code0:** replace the JSON store with Atlas. The plan suggested this was "a single-module swap",
+which was wrong: every model call was synchronous, so models, services, controllers, middleware, the
+seed script and all four test suites had to become `async`.
 
-**Checked myself:** seeded the live cluster (2 floors, 4 zones, 90 seats), created a booking through
-the HTTP API, restarted the server, and read the booking back — proving it persists in Atlas and not
-in memory. Listed the indexes with a driver script to confirm the unique ones really existed (they did
-not at first: `Model.createIndexes(specs)` silently ignored the specs, so indexes had to be declared on
-the schema).
+**Checked:** the cluster was seeded and inspected through the Atlas Data Explorer (2 floors, 4 zones,
+90 seats, 2 users' worth of bookings), a booking was created through the HTTP API, the API process was
+restarted, and the booking was read back — it survives because it lives in Atlas, not in memory. The
+unique indexes were listed with a driver script after `Model.createIndexes(specs)` was found to ignore
+specs silently; declaring them on the schema fixed it.
 
 **Result:** `db/store.js` chooses Mongo or JSON from `DATA_STORE`, both share `db/schema.js` and
-`db/filters.js`, and 48 tests still run without a database in CI.
+`db/filters.js`, and 52 tests still run without a database in CI.
 
 ### 3. Time rules: timezone, lead time, check-in window, daily quota
 
-**Asked Code0:** fix open-hours logic that was comparing UTC and rejecting valid 09:00 IST bookings,
-then add the policy the college asked for: 6 AM–11 PM, book at least an hour ahead, sessions of at
-least an hour, check-in within 10 minutes either side, and **3 bookings per member per day**.
+**Asked Code0:** fix open-hours logic that compared UTC and rejected valid 09:00 IST bookings, then
+apply the policy the college asked for: 6 AM–11 PM, book at least an hour ahead, sessions of at least
+an hour, check-in within 10 minutes either side, and 3 bookings per member per day.
 
-**Checked myself:** called the running API with real timestamps rather than trusting the unit tests
-alone — `09:00 → 201`, `05:00 → 400 "opens at 06:00"`, `06:00 → 201` after the zone overrides were
-fixed, fourth booking on one day → `429 "quota resets tomorrow"`, next day → `201`.
+**Checked:** the running API was called with real timestamps instead of trusting unit tests alone —
+`05:00 → 400 "opens at 06:00"`, `06:00 → 201` once the zone-level overrides were corrected, a fourth
+booking on the same day → `429` with the quota message, and the same account → `201` the next day.
 
-**Result:** one rule precedence chain (library → zone → exam mode), all of it timezone-aware, and the
-daily quota derived from the library-local day so it refreshes at midnight with no job to run.
+**Result:** one precedence chain (library → zone → exam mode), fully timezone-aware, with the daily
+quota derived from the library-local day so it refreshes at midnight without a scheduled job.
 
 ### 4. Mobile shell and the APK pipeline
 
@@ -503,26 +510,35 @@ daily quota derived from the library-local day so it refreshes at midnight with 
 the header under the status bar, add a bottom tab bar for phones, and make CI publish a downloadable
 APK.
 
-**Checked myself:** loaded the app at a phone viewport over the LAN address, installed the artifacts
-produced by Actions runs, and confirmed the status bar / safe-area padding and tab bar on device.
+**Checked:** the responsive layout was checked at phone and tablet widths in a desktop browser, and the
+web build served over the LAN address was fetched successfully from the host. The CI workflow was run
+repeatedly and each artifact was confirmed present and downloadable (≈3.8 MB `app-debug.apk`).
+
+**Not verified here:** the APK was never side-loaded onto a physical Android phone by the author, so
+on-device behaviour (status-bar padding, tab-bar thumb reach, WebView quirks) is untested. The
+safe-area CSS and the status-bar plugin settings are the standard remedy, but treat that as unproven
+until someone installs the artifact.
 
 **Result:** every push that touches the client produces a `seatsync-debug-apk` artifact, and the README
-links straight to the workflow.
+points at the workflow.
 
 ### 5. Hardening the file store and clearing lint
 
 **Asked Code0:** make JSON writes crash-safe after `EPERM` rename failures on Windows, stop a corrupt
 file from being silently replaced, and get ESLint to zero warnings.
 
-**Checked myself:** reproduced the rename failure, confirmed the retry-then-overwrite fallback and the
-`.corrupt-<timestamp>` backup, then ran `npm run lint` and the full suite after every change.
+**Checked:** the `EPERM` failure was observed on this Windows machine during the JSON-store phase and
+the fix (retry with backoff, then a fallback write) was confirmed by seeding repeatedly; the
+`.corrupt-<timestamp>` backup path was reviewed in code, not triggered by injecting a corrupt file.
+`npm run lint` and the full suite were run after every change.
 
 **Result:** the fallback store survives the failure mode that originally crashed the API, lint is
-clean, and the whole suite is green before each commit.
+clean, and the suite is green before each commit.
 
-What this section is not claiming: Code0 did not decide scope, and several of its first attempts were
-wrong (the "single-module" Mongo claim, the ignored index specs, a UTC-based open-hours check). Each of
-those was caught by running the thing, and the fix is what is in the repository today.
+Where Code0 was wrong, it was caught by running the thing rather than by reading the diff: the
+"single-module" Mongo claim, the silently ignored index specs, a UTC-based open-hours check, and an
+early Zod 4 upgrade that broke validation messages. Those corrections are what is in the repository
+today.
 
 ---
 
@@ -531,7 +547,7 @@ those was caught by running the thing, and the fix is what is in the repository 
 | Tool | How it is used in this project |
 | --- | --- |
 | **Code0** (VS Code IDE extension) | Pair-building the app: scaffolding, refactors, tests, docs. Every change was run and verified locally before commit. |
-| **GitHub Actions — `ci.yml`** | 51 tests, client build and lint on every push (badge at the top of this file). |
+| **GitHub Actions — `ci.yml`** | 52 tests, client build and lint on every push (badge at the top of this file). |
 | **GitHub Actions — `android.yml`** | Builds the debug APK and uploads it as a downloadable artifact. |
 | **Git + branch workflow** | `main` is the trunk; `v1.0.0-baseline` tags the pre-feature state and `stable/v1.0.0` keeps a known-good snapshot. Work is committed in scoped commits (`feat`, `fix`, `docs`, `ci`) so the history reads like a review log. |
 | **MongoDB Atlas Data Explorer** | Inspecting `bookings`, `bookingSlots` and `auditLogs`, and confirming the unique indexes really exist. |

@@ -67,7 +67,8 @@ Staff (and scripts) sign in with email + password:
 { "email": "librarian@seatsync.dev", "password": "Librarian@123" }
 ```
 
-**200** → `{ user, token }` · **401** wrong PIN or no matching student · **403** no PIN issued yet
+**200** → `{ user, token }` · **401** for every failed student sign-in, with one generic message
+(unknown roll number, wrong name, wrong PIN and "no PIN issued yet" are deliberately indistinguishable)
 
 ### `GET /auth/me` *(auth)*
 

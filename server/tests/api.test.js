@@ -93,6 +93,26 @@ describe('auth API', () => {
     expect([200, 401]).toContain(oldPin.status);
   });
 
+  test('a wrong roll number and a wrong PIN are indistinguishable', async () => {
+    const unknown = await request(app).post('/api/auth/login').send({
+      rollNo: 'ZZ99Z999',
+      className: 'B.Tech CSE 3A',
+      name: 'Aarav Sharma',
+      pin: '1234',
+    });
+    const wrongPin = await request(app).post('/api/auth/login').send({
+      rollNo: 'CS21B001',
+      className: 'B.Tech CSE 3A',
+      name: 'Aarav Sharma',
+      pin: '0000',
+    });
+    expect(unknown.status).toBe(401);
+    expect(wrongPin.status).toBe(401);
+    // Same status, same code, same words: the endpoint cannot confirm a roster entry.
+    expect(unknown.body.code).toBe(wrongPin.body.code);
+    expect(unknown.body.message).toBe(wrongPin.body.message);
+  });
+
   test('a wrong name for the same roll number is rejected', async () => {
     const res = await request(app).post('/api/auth/login').send({
       rollNo: 'CS21B001',
