@@ -77,6 +77,26 @@ librarian can redraw the floor, change the rules and publish notices without tou
 | Update suggestions | six templates a librarian can load, edit and publish |
 | APK pipeline | every client change produces a downloadable debug APK |
 
+---
+
+## Screenshots
+
+| Student seat map | Booking confirm |
+| --- | --- |
+| ![Student seat map](docs/screenshots/student-seat-map.png) | ![Booking modal](docs/screenshots/booking-modal.png) |
+
+| Librarian dashboard | Map editor |
+| --- | --- |
+| ![Librarian dashboard](docs/screenshots/librarian-dashboard.png) | ![Map editor](docs/screenshots/map-editor.png) |
+
+| Staff bookings |
+| --- |
+| ![Staff bookings](docs/screenshots/staff-bookings.png) |
+
+**Screen recording:** [docs/screenshots/demo-walkthrough.mp4](docs/screenshots/demo-walkthrough.mp4) —
+a walkthrough of the student booking flow and the librarian tools.
+
+
 
 
 ## Download the Android app
@@ -125,8 +145,8 @@ The seed creates a demo library (2 floors, 4 zones, 90 seats) plus these account
 
 | Layer | Choice |
 | --- | --- |
-| Client | React 18, Vite 5, React Router 6, Tailwind CSS 3, Axios, Recharts |
-| Mobile | Capacitor 6 (Android WebView) + PWA manifest/service worker |
+| Client | React 18, Vite 8, React Router 7, Tailwind CSS 3, Axios, Recharts |
+| Mobile | Capacitor 7 (Android WebView) + PWA manifest/service worker |
 | Server | Node.js 20+, Express 4 |
 | Database | **MongoDB Atlas** via Mongoose 9 with unique indexes; JSON file store as an offline fallback |
 | Auth | JWT (HS256, issuer-pinned) + bcryptjs, role middleware |
@@ -223,7 +243,7 @@ seatsync/
 │   ├── decisions.md                     decision log (why each choice)
 │   ├── android.md                       APK build + install guide
 │   ├── blueprint.md                     original scope
-│   └── screenshots/                     place captures here
+│   └── screenshots/                     captures + demo video (linked from this README)
 │
 ├── .github/workflows/ci.yml             tests, client build, lint
 ├── .github/workflows/android.yml        debug APK build + artifact upload
@@ -392,6 +412,24 @@ workflow builds a debug APK and uploads it as an artifact.
 
 ---
 
+### Dependency security
+
+`npm audit` after the upgrade pass:
+
+| Severity | Count | Where |
+| --- | --- | --- |
+| Critical | **0** | — |
+| High | 1 | `tar` inside `@capacitor/cli` (build-time only, not shipped) |
+| Moderate | 24 | `jest`, `nodemon`, `eslint` and their tooling chains |
+
+Upgraded in this pass: **Capacitor 7.4.3 → 7.6.11**, **Vite 5 → 8**, **React Router 6 → 7**,
+**Zod 3 → 4**, `@vitejs/plugin-react` 4 → 6. Every runtime dependency (express, mongoose,
+jsonwebtoken, bcryptjs, zod, react, axios, helmet) is clean; the remaining advisories are development
+tooling that never runs in production or inside the APK. See
+[docs/limitations.md](docs/limitations.md) §12 for the upgrade path.
+
+---
+
 ## Future updates (roadmap)
 
 - QR / signed-token check-in with a staff scanner (presence proof)
@@ -406,6 +444,83 @@ workflow builds a debug APK and uploads it as an artifact.
 
 Honest limits of the current build are listed in [docs/limitations.md](docs/limitations.md); design
 decisions are in [docs/decisions.md](docs/decisions.md).
+
+---
+
+## Code0 development experience
+
+SeatSync was built in pairing sessions with **Code0**, the development assistant that ships as a VS
+Code IDE extension. Below are the five tasks that actually took the most work — what was asked, what
+was checked by hand, and where it ended up.
+
+### 1. The double-booking race
+
+**Asked Code0:** stop two students from booking the same seat in the same instant. The first version
+only did "look for an overlap, then insert", which is a classic time-of-check/time-of-use hole.
+
+**Checked myself:** wrote a test that fires two registrations and two booking requests at the same seat
+concurrently, and asserted exactly one `201` and one `409`. Then verified the same guard against the
+real database by inserting a duplicate bucket directly into Atlas and confirming the driver rejects it
+with `E11000`.
+
+**Result:** every booking is expanded into 15-minute buckets written to `bookingSlots`, protected by a
+**unique index on `{ resourceId, bucketStart }`** and a re-check inside the critical section. The test
+suite fails if the index is removed, which is the point.
+
+### 2. Moving from JSON files to MongoDB Atlas
+
+**Asked Code0:** replace the JSON store with Atlas. The plan I was given called it "a single-module
+swap", which turned out to be wrong: every model call was synchronous, so models, services,
+controllers, middleware, the seed script and all four test suites had to become `async`.
+
+**Checked myself:** seeded the live cluster (2 floors, 4 zones, 90 seats), created a booking through
+the HTTP API, restarted the server, and read the booking back — proving it persists in Atlas and not
+in memory. Listed the indexes with a driver script to confirm the unique ones really existed (they did
+not at first: `Model.createIndexes(specs)` silently ignored the specs, so indexes had to be declared on
+the schema).
+
+**Result:** `db/store.js` chooses Mongo or JSON from `DATA_STORE`, both share `db/schema.js` and
+`db/filters.js`, and 48 tests still run without a database in CI.
+
+### 3. Time rules: timezone, lead time, check-in window, daily quota
+
+**Asked Code0:** fix open-hours logic that was comparing UTC and rejecting valid 09:00 IST bookings,
+then add the policy the college asked for: 6 AM–11 PM, book at least an hour ahead, sessions of at
+least an hour, check-in within 10 minutes either side, and **3 bookings per member per day**.
+
+**Checked myself:** called the running API with real timestamps rather than trusting the unit tests
+alone — `09:00 → 201`, `05:00 → 400 "opens at 06:00"`, `06:00 → 201` after the zone overrides were
+fixed, fourth booking on one day → `429 "quota resets tomorrow"`, next day → `201`.
+
+**Result:** one rule precedence chain (library → zone → exam mode), all of it timezone-aware, and the
+daily quota derived from the library-local day so it refreshes at midnight with no job to run.
+
+### 4. Mobile shell and the APK pipeline
+
+**Asked Code0:** wrap the client with Capacitor, fix the Android 15 edge-to-edge overlap that pushed
+the header under the status bar, add a bottom tab bar for phones, and make CI publish a downloadable
+APK.
+
+**Checked myself:** loaded the app at a phone viewport over the LAN address, installed the artifacts
+produced by Actions runs, and confirmed the status bar / safe-area padding and tab bar on device.
+
+**Result:** every push that touches the client produces a `seatsync-debug-apk` artifact, and the README
+links straight to the workflow.
+
+### 5. Hardening the file store and clearing lint
+
+**Asked Code0:** make JSON writes crash-safe after `EPERM` rename failures on Windows, stop a corrupt
+file from being silently replaced, and get ESLint to zero warnings.
+
+**Checked myself:** reproduced the rename failure, confirmed the retry-then-overwrite fallback and the
+`.corrupt-<timestamp>` backup, then ran `npm run lint` and the full suite after every change.
+
+**Result:** the fallback store survives the failure mode that originally crashed the API, lint is
+clean, and the whole suite is green before each commit.
+
+What this section is not claiming: Code0 did not decide scope, and several of its first attempts were
+wrong (the "single-module" Mongo claim, the ignored index specs, a UTC-based open-hours check). Each of
+those was caught by running the thing, and the fix is what is in the repository today.
 
 ---
 

@@ -1,5 +1,6 @@
 const { ZodError } = require('zod');
 const ApiError = require('../utils/ApiError');
+const { friendlyMessage } = require('../utils/zodMessage');
 
 /**
  * validate(schema, 'body' | 'query' | 'params')
@@ -11,10 +12,8 @@ const validate = (schema, source = 'body') => (req, res, next) => {
     req[source] = schema.parse(req[source] || {});
     next();
   } catch (err) {
-    if (err instanceof ZodError) {
-      return next(
-        new ApiError(400, err.issues[0]?.message || 'Validation failed', 'VALIDATION_ERROR')
-      );
+    if (err instanceof ZodError || err?.name === 'ZodError') {
+      return next(new ApiError(400, friendlyMessage(err), 'VALIDATION_ERROR'));
     }
     return next(err);
   }

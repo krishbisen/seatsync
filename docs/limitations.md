@@ -62,9 +62,12 @@ A member in another timezone would see the window shifted.
 
 - **Upgrade:** send `date` + `HH:MM` and let the server resolve the instant in the library timezone.
 
-## 8. Screenshots and demo recording are not in the repo
+## 8. Screenshots and demo recording
 
-`docs/screenshots/` has instructions only. Capture them before submission.
+`docs/screenshots/` now holds five captures (student seat map, booking confirm, librarian dashboard,
+map editor, staff bookings) and a short walkthrough video, all linked from the README. They were taken
+during development, so a couple still show pre-final labels (for example the earlier 24-hour time
+pills); the numbers and layout match the current build.
 
 ## 9. Client tests are missing
 
@@ -88,3 +91,18 @@ a classmate can sign in as them.
   accounts do **not** use roster sign-in; they still require email + password.
 - **Upgrade:** require the college email password (or an OTP) alongside the roster fields, or add a
   librarian-issued PIN per student.
+
+## 12. Remaining dependency advisories are dev-tooling only
+
+`npm audit` reports 0 critical, 1 high and 24 moderate after the upgrade pass (Capacitor 7.6.11,
+Vite 8, React Router 7, Zod 4). Every remaining item is in build or test tooling:
+
+- `tar` (high) is pulled in by `@capacitor/cli`; it is used when the CLI reads/writes archives during an
+  Android build and never ships to users.
+- the moderates are `jest`, `nodemon`, `eslint` and their transitive helpers.
+
+Runtime dependencies are clean, and none of the advisories affect the API or the APK.
+
+- **Upgrade path:** `npm audit fix --force` will move Jest/ESLint to their next majors; do it on a
+  branch and re-run the suite, because those majors change config formats. For `tar`, add an
+  `overrides` entry once Capacitor's CLI allows tar 8.

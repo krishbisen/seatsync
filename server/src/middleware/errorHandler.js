@@ -1,4 +1,5 @@
 const { ZodError } = require('zod');
+const { friendlyMessage } = require('../utils/zodMessage');
 
 function notFound(req, res) {
   res.status(404).json({
@@ -11,10 +12,13 @@ function notFound(req, res) {
 function errorHandler(err, req, res, next) {
   if (res.headersSent) return next(err);
 
-  if (err instanceof ZodError) {
+  // Zod 4 throws a $ZodError whose prototype does not always match the exported
+  // class, so check the name as well as instanceof.
+  const isZodError = err instanceof ZodError || err?.name === 'ZodError';
+  if (isZodError && Array.isArray(err.issues)) {
     return res.status(400).json({
       success: false,
-      message: err.issues[0]?.message || 'Validation failed',
+      message: friendlyMessage(err),
       code: 'VALIDATION_ERROR',
       issues: err.issues,
     });
