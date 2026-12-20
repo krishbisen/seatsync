@@ -88,7 +88,7 @@ Staff (and scripts) sign in with email + password:
 {
   "name": "Frigga Central Library",
   "address": "MG Road, Bengaluru",
-  "openHours": { "open": "07:00", "close": "23:00" },
+  "openHours": { "open": "06:00", "close": "23:00" },
   "settings": {
     "maxHoursPerDay": 6,
     "graceMinutes": 15,
@@ -152,7 +152,7 @@ missing from the payload are deleted unless they have an active booking — thos
     "maxDurationMins": 180,
     "minDurationMins": 30,
     "requiresApproval": false,
-    "openHours": { "open": "07:00", "close": "23:00" },
+    "openHours": { "open": "06:00", "close": "23:00" },
     "graceMinutes": 15
   }
 }

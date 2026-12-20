@@ -59,15 +59,25 @@ describe('library timezone and booking policy', () => {
     expect(booking.status).toBe('booked');
   });
 
-  test('a 06:00 IST booking is rejected with the opening time', async () => {
+  test('a 06:00 IST booking is accepted — the library opens at 06:00', async () => {
+    const seat = await freeSeat();
+    const booking = await bookingService.createBooking({
+      user: student,
+      resourceId: seat._id,
+      ...range(localTomorrowAt(6), 60),
+    });
+    expect(booking.status).toBe('booked');
+  });
+
+  test('a 05:00 IST booking is rejected with the opening time', async () => {
     const seat = await freeSeat();
     await expect(
       bookingService.createBooking({
         user: student,
         resourceId: seat._id,
-        ...range(localTomorrowAt(6), 60),
+        ...range(localTomorrowAt(5), 60),
       })
-    ).rejects.toMatchObject({ status: 400, message: expect.stringContaining('opens at 07:00') });
+    ).rejects.toMatchObject({ status: 400, message: expect.stringContaining('opens at 06:00') });
   });
 
   test('unaligned start times are rejected instead of falsely conflicting', async () => {

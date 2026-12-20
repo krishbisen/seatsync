@@ -38,7 +38,7 @@ const DEFAULT_SETTINGS = {
   maxAdvanceDays: 14,
   maxActiveBookings: 3,
   lateCancelMins: 30,
-  openHours: { open: '08:00', close: '22:00' },
+  openHours: { open: '06:00', close: '23:00' },
   examMode: { enabled: false, maxDurationMins: 60, maxHoursPerDay: 2 },
 };
 

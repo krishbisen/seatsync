@@ -68,7 +68,7 @@ A member in another timezone would see the window shifted.
 
 ## 9. Client tests are missing
 
-46 backend tests cover the rules, API contracts and the concurrency race. The React UI is verified by
+47 backend tests cover the rules, API contracts and the concurrency race. The React UI is verified by
 a production build and manual QA; there are no component tests yet.
 
 ## 10. Demo mode still exists in development

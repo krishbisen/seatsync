@@ -61,7 +61,7 @@ name, so data changes are traceable.
 | Auth & roles | Email/password registration, bcrypt hashing, JWT sessions, `student` / `librarian` / `admin` roles, route guards |
 | Configurable library | Library settings (open hours, daily cap, grace, strike rules, exam mode), floors, zones with per-zone rules, seats |
 | Map editor | CSS-grid editor: add/erase seats, block seats, paint zones, walls, tables, doors, bulk seat rows, resize grid, save the whole floor in one PUT |
-| Student map | Floor tabs, zone chips, feature filter, date + 15-minute slot picker, live availability colours, legend, zone rules panel |
+| Student map | Floor tabs, zone chips, feature filter, date + **hour/minute/AM-PM pickers**, live availability colours, legend, zone rules panel. Booking window is clamped to the library's 06:00–23:00 hours and every time is shown as 12-hour (e.g. `9:30 AM`) |
 | Booking engine | Server-side rules: 1-hour minimum session, 1-hour minimum lead time, ±10 min reporting window, duration caps, open hours, daily cap, approval zones, blocked seats, double-booking prevention, same-user overlap prevention, extend, cancel, check-in |
 | Concurrency | 15-minute bucket slots with a uniqueness check inside a serialized critical section; partial overlaps are impossible |
 | Fair use | No-show detection after the grace period, strike decay by age, automatic suspension at the strike limit, late-cancel strikes, active-booking caps, advance-booking window |
@@ -300,7 +300,7 @@ A background sweep (`jobs/autoRelease.js`, every `AUTO_RELEASE_INTERVAL_MS`) doe
 npm test
 ```
 
-46 tests across four suites:
+47 tests across four suites:
 
 | Suite | Covers |
 | --- | --- |

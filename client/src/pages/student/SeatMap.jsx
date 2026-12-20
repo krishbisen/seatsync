@@ -10,13 +10,14 @@ import {
   BOOKING_LEAD_MINUTES,
   MIN_SESSION_MINUTES,
   addMinutesToTime,
-  buildTimeOptions,
   defaultBookingWindow,
   formatTime,
+  formatTime24As12,
   formatFullDate,
   localDateTime,
   toLocalDateInput,
 } from '../../utils/datetime';
+import TimeSelect from '../../components/booking/TimeSelect';
 
 const FEATURES = ['power', 'window', 'quiet', 'monitor', 'ergonomic'];
 const DURATIONS = [60, 90, 120, 180, 240];
@@ -50,10 +51,14 @@ export default function SeatMap() {
         if (list[0]) setFloorId(list[0]._id);
         setApprovals(myRequests);
 
-        // Never default to a slot outside the library's opening hours.
-        const open = libraryData.openHours?.open || '07:00';
-        const close = libraryData.openHours?.close || '23:00';
-        setStartTime((current) => (current < open || current >= close ? open : current));
+        // Default window: an hour from now, clamped inside the library's hours.
+        const window = defaultBookingWindow(
+          libraryData.openHours?.open || '06:00',
+          libraryData.openHours?.close || '23:00'
+        );
+        setDate(window.date);
+        setStartTime(window.startTime);
+        setCustomEnd(window.endTime);
       })
       .catch((err) => toast.error(err.message));
     return () => {
@@ -64,9 +69,8 @@ export default function SeatMap() {
 
   const floor = floors.find((item) => item._id === floorId);
   const zones = floor?.zones || [];
-  const openTime = library?.openHours?.open || '07:00';
+  const openTime = library?.openHours?.open || '06:00';
   const closeTime = library?.openHours?.close || '23:00';
-  const timeOptions = buildTimeOptions(openTime, closeTime);
 
   const startDate = date && startTime ? localDateTime(date, startTime) : null;
   const endDate = startDate
@@ -87,6 +91,11 @@ export default function SeatMap() {
     if (endDate <= startDate) return 'End time must be after the start time';
     if (startDate.toDateString() !== endDate.toDateString()) {
       return 'Bookings must end before midnight';
+    }
+    const openAt = localDateTime(date, openTime);
+    if (startDate < openAt) return `The library opens at ${formatTime24As12(openTime)}`;
+    if (closeAt && endDate > closeAt) {
+      return `The library closes at ${formatTime24As12(closeTime)}`;
     }
     // Seats are reserved in advance: at least an hour before the session.
     if (startDate.getTime() < Date.now() + (BOOKING_LEAD_MINUTES - 1) * 60000) {
@@ -224,19 +233,17 @@ export default function SeatMap() {
             />
           </div>
           <div>
-            <label className="label" htmlFor="start">Start time</label>
-            <select
+            <span className="label">Start time</span>
+            <TimeSelect
               id="start"
-              className="input"
               value={startTime}
-              onChange={(event) => setStartTime(event.target.value)}
-            >
-              {timeOptions.map((time) => (
-                <option key={time} value={time}>{time}</option>
-              ))}
-            </select>
+              onChange={setStartTime}
+              open={openTime}
+              close={closeTime}
+            />
             <p className="mt-1 text-[11px] text-slate-500">
-              Library hours {openTime}–{closeTime} · book at least {BOOKING_LEAD_MINUTES} min ahead
+              Library hours {formatTime24As12(openTime)} – {formatTime24As12(closeTime)} · book at
+              least {BOOKING_LEAD_MINUTES} min ahead
             </p>
           </div>
           <div className="sm:col-span-2">
@@ -276,16 +283,15 @@ export default function SeatMap() {
               </button>
             </div>
             {mode === 'custom' && (
-              <select
-                className="input mt-2"
-                value={customEnd}
-                onChange={(event) => setCustomEnd(event.target.value)}
-                aria-label="Custom end time"
-              >
-                {timeOptions.map((time) => (
-                  <option key={time} value={time}>{time}</option>
-                ))}
-              </select>
+              <div className="mt-2">
+                <span className="mb-1 block text-[11px] text-slate-500">End time</span>
+                <TimeSelect
+                  value={customEnd}
+                  onChange={setCustomEnd}
+                  open={openTime}
+                  close={closeTime}
+                />
+              </div>
             )}
           </div>
         </div>

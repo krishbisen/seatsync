@@ -2,12 +2,50 @@ const pad = (value) => String(value).padStart(2, '0');
 
 export const TIMEZONE_OFFSET = new Date().getTimezoneOffset();
 
-/** ISO -> "HH:MM" in the viewer's local time. */
+/** Library opening window used by the pickers (24-hour strings on the wire). */
+export const OPEN_TIME = '06:00';
+export const CLOSE_TIME = '23:00';
+
+/** "09:30" (24h) -> { hour12: 9, minute: 30, meridiem: 'AM' }. */
+export function to12Hour(time24) {
+  const [h, m] = String(time24 || '00:00').split(':').map(Number);
+  const meridiem = h >= 12 ? 'PM' : 'AM';
+  const hour12 = h % 12 === 0 ? 12 : h % 12;
+  return { hour12, minute: Number.isNaN(m) ? 0 : m, meridiem };
+}
+
+/** { hour12: 9, minute: 30, meridiem: 'AM' } -> "09:30" (24h). */
+export function from12Hour(hour12, minute, meridiem) {
+  const hour = Number(hour12) % 12 + (String(meridiem).toUpperCase() === 'PM' ? 12 : 0);
+  return `${pad(hour)}:${pad(Number(minute))}`;
+}
+
+/** "09:30" (24h) -> "9:30 AM". */
+export function formatTime24As12(time24) {
+  const { hour12, minute, meridiem } = to12Hour(time24);
+  return `${hour12}:${pad(minute)} ${meridiem}`;
+}
+
+/** ISO -> "9:30 AM" in the viewer's local time. */
 export function formatTime(iso) {
   if (!iso) return '—';
   const d = new Date(iso);
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return formatTime24As12(`${pad(d.getHours())}:${pad(d.getMinutes())}`);
 }
+
+/** Hour choices (24-hour values) between the open and close times. */
+export function buildHourOptions(open = OPEN_TIME, close = CLOSE_TIME) {
+  const [openHour] = open.split(':').map(Number);
+  const [closeHour] = close.split(':').map(Number);
+  const options = [];
+  for (let hour = openHour; hour <= closeHour; hour += 1) {
+    const { hour12, meridiem } = to12Hour(`${pad(hour)}:00`);
+    options.push({ value: `${pad(hour)}:00`, hour12, meridiem, hour24: hour });
+  }
+  return options;
+}
+
+export const MINUTE_OPTIONS = [0, 15, 30, 45];
 
 export function formatDate(iso) {
   if (!iso) return '—';
@@ -77,9 +115,27 @@ export function nextBookableStart() {
   return roundUpToQuarter(new Date(Date.now() + BOOKING_LEAD_MINUTES * 60000));
 }
 
-/** Default booking window: an hour from now, for one hour. */
-export function defaultBookingWindow() {
+/** Default booking window: an hour from now, for one hour, inside opening hours. */
+export function defaultBookingWindow(open = OPEN_TIME, close = CLOSE_TIME) {
+  const [openHour, openMinute] = open.split(':').map(Number);
+  const [closeHour, closeMinute] = close.split(':').map(Number);
+  const openMins = openHour * 60 + openMinute;
+  const closeMins = closeHour * 60 + closeMinute;
+
   const start = nextBookableStart();
+  const startMins = start.getHours() * 60 + start.getMinutes();
+  const fits = startMins >= openMins && startMins + MIN_SESSION_MINUTES <= closeMins;
+
+  if (!fits) {
+    // Before opening: today at opening time. Too late: tomorrow at opening time.
+    if (startMins < openMins) {
+      start.setHours(openHour, openMinute, 0, 0);
+    } else {
+      start.setDate(start.getDate() + 1);
+      start.setHours(openHour, openMinute, 0, 0);
+    }
+  }
+
   const end = new Date(start.getTime() + MIN_SESSION_MINUTES * 60000);
   return {
     date: toLocalDateInput(start),

@@ -105,7 +105,7 @@ async function seedDatabase({ force = false } = {}) {
       name: 'Frigga Central Library',
       address: 'MG Road, Bengaluru 560001',
       timezone: 'Asia/Kolkata',
-      openHours: { open: '07:00', close: '23:00' },
+      openHours: { open: '06:00', close: '23:00' },
       settings: {
         maxHoursPerDay: 6,
         maxDurationMins: 240,
@@ -121,7 +121,7 @@ async function seedDatabase({ force = false } = {}) {
         maxAdvanceDays: 14,
         maxActiveBookings: 3,
         lateCancelMins: 30,
-        openHours: { open: '07:00', close: '23:00' },
+        openHours: { open: '06:00', close: '23:00' },
         examMode: { enabled: false, maxDurationMins: 60, maxHoursPerDay: 2 },
       },
     }));
@@ -158,7 +158,7 @@ async function seedDatabase({ force = false } = {}) {
           minDurationMins: spec.rules.minDurationMins,
           requiresApproval: spec.rules.requiresApproval,
           allowedRoles: ['student', 'librarian', 'admin'],
-          openHours: { open: '07:00', close: '23:00' },
+          openHours: { open: '06:00', close: '23:00' },
         },
       })
     )
