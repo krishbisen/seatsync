@@ -13,7 +13,7 @@ was re-scoped, and where each requirement lives. It is not a copy of the source 
 | Booking engine with rules | `services/bookingService.js` (single source of rule precedence) |
 | Auto-release | `jobs/autoRelease.js`, `services/strikeService.js` |
 | Tests | `server/tests/{bookingService,api,concurrency}.test.js` — 27 cases |
-| Documentation | `README.md`, `docs/api.md`, `docs/limitations.md`, `docs/ai-usage.md`, `docs/decisions.md` |
+| Documentation | `README.md`, `docs/api.md`, `docs/limitations.md`, `docs/decisions.md` |
 | Deployment readiness | env examples, CORS allow-list, `/api/health`, Render/Vercel notes |
 
 ## Core design invariants
