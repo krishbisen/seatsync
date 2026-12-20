@@ -86,7 +86,7 @@ downloadable build.
 
 1. Open **Actions → Android APK**:
    https://github.com/krishbisen/sea_tsy_nc/actions/workflows/android.yml
-2. Click the **newest green run** (latest build: run **#14**, commit `034a33e`).
+2. Click the **newest green run** (the workflow rebuilds on every client change).
 3. Scroll to the bottom → **Artifacts** → download **`seatsync-debug-apk`** (≈3.8 MB, zip).
 4. Unzip it, copy `app-debug.apk` to the phone, allow *Install unknown apps*, install.
 5. Start the API on your computer first (`npm run dev:server`), keep the phone on the same Wi-Fi, and
